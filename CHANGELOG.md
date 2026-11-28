@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: the sandbox now runs OpenCode 2.** Back up the project's
+  sessions volume before migrating and port any personal V1 plugins. OpenCode
+  still checks for updates on every container create and rebuild.
 - **Breaking: the host CLI requires Node.js 20 or later.**
   Upgrade Node.js before installing aicontainer.
 - **Breaking: OpenCode no longer imports literal MCP OAuth client secrets.**

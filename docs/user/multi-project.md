@@ -33,7 +33,7 @@ preferences into the container without your raw host config.
 | Shell command history entered inside aicontainer | **Global** | `aic-shell-history` (host history is never mounted) |
 | Claude/Codex transcripts and prompt history | **Per-project** | `<path-unique-project>_aic-sessions` |
 | Claude/Codex user config, memory, skills, agents/commands, rules/prompts, plugins | **Per-project** | Whole tool homes below the same sessions volume. Reset on each create: `CLAUDE.md`/`AGENTS.md`, settings, Claude `rules/`, and Claude MCP servers. Kept: auto memory (`MEMORY.md`), skills, agents/commands, plugins, Codex rules/prompts |
-| OpenCode config/instructions, session db, storage, and snapshots | **Per-project** | Same sessions volume; its two credential files are synchronized globally |
+| OpenCode config, instructions, session database, storage, and snapshots | **Per-project** | The database stays in the project's sessions volume. The credential bridge shares supported provider logins. |
 | `gh` config (`config.yml`: aliases, pager, editor, …) and npm settings (`npmrc`: registry, `script-shell`, …) | **Per-project** | Same sessions volume; only the login entries are synchronized globally |
 | Sanitized host preferences | **Per-project, regenerated** | `<path-unique-project>_aic-sanitized-seed`, read-only to the agent |
 | Project source | Host bind | The current canonical project root at `/workspace` |
@@ -64,6 +64,21 @@ capabilities. It continuously reconciles four exact files:
 
 So login, logout, and token refresh go to all projects. The bridge shares no
 other filename.
+
+### OpenCode 2
+
+OpenCode 2 stores saved credentials and sessions in one SQLite database.
+Each project keeps its own database. When you start OpenCode, a helper runs
+as the container user. It uses the same OpenCode executable as your session.
+It synchronizes supported active provider logins with the project's
+`auth.json` through OpenCode's credential API. The networkless credential
+bridge synchronizes that file across projects. Other saved accounts and
+session history stay in their project.
+
+On the first V2 start, OpenCode migrates the existing project database.
+Back up the project's sessions volume before the upgrade if you need to
+return to V1. See the [OpenCode migration guide](https://opencode.ai/docs/migrate-v1/)
+and [credential storage](https://opencode.ai/docs/cli/providers#storage).
 
 ### `gh` and npm login entries
 
@@ -169,7 +184,7 @@ root-managed precedence:
 | Claude hook/policy | `/etc/claude-code/managed-settings.json` |
 | Codex `approval_policy` | `never` |
 | Codex `sandbox_mode` | `danger-full-access` |
-| OpenCode `permission` | `{ "*": "allow" }` |
+| OpenCode 2 `permissions` | One `allow` rule for all actions and resources |
 | OpenCode policy/plugin | `/etc/opencode/opencode.json` + the shared guardrail |
 
 The Codex guardrail and lifecycle hooks are in `/etc/codex/requirements.toml`,
@@ -243,6 +258,9 @@ Each create does these steps:
   note. It also does this when an earlier session made the file a link.
 - It removes Codex `AGENTS.override.md` from the tool homes.
 - It removes OpenCode `opencode.jsonc`/`config.json` from the tool homes.
+- It replaces the OpenCode 2 terminal settings in `cli.json` with the
+  seeded theme and key bindings. This also prevents a first-run import
+  of plugins from old terminal settings.
 - It empties the Claude user `rules/` directory.
 - It removes MCP servers, MCP approvals, and `env` from the Claude state file
   (`.claude.json`). Onboarding, workspace trust, and the other state stay.

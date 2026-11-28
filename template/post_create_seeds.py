@@ -348,12 +348,10 @@ def _sanitize_codex_seed() -> dict:
 
 
 def _opencode_v2_provider(entry: object) -> dict | None:
-    """Translate data-only definitions to the provider schema in the image."""
+    """Copy only data fields supported by the fixed OpenCode 2 adapters."""
     adapters = {
-        "@opencode/ai/providers/openai-compatible": "@ai-sdk/openai-compatible",
-        "aisdk:@ai-sdk/openai-compatible": "@ai-sdk/openai-compatible",
-        "aisdk:@ai-sdk/openai": "@ai-sdk/openai",
-        "aisdk:@ai-sdk/anthropic": "@ai-sdk/anthropic",
+        "@opencode/ai/providers/openai-compatible", "aisdk:@ai-sdk/openai-compatible",
+        "aisdk:@ai-sdk/openai", "aisdk:@ai-sdk/anthropic",
     }
     if not isinstance(entry, dict) or not entry.keys() <= {"package", "name", "models", "settings", "env", "headers"}:
         return None
@@ -364,7 +362,7 @@ def _opencode_v2_provider(entry: object) -> dict | None:
         return None
     # The host's headers, env and API key are deliberately never copied. Fixed
     # package names select bundled adapters, not arbitrary code from the host.
-    result = {"npm": adapters[package], "options": {"baseURL": settings["baseURL"]}, "models": {}}
+    result = {"package": package, "settings": {"baseURL": settings["baseURL"]}, "models": {}}
     plain_name = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._()/:-]{0,127}", re.ASCII)
     model_id = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}", re.ASCII)
     if "name" in entry:
@@ -386,7 +384,7 @@ def _opencode_v2_provider(entry: object) -> dict | None:
         if "modelID" in model:
             if not isinstance(model["modelID"], str) or not model_id.fullmatch(model["modelID"]):
                 return None
-            translated["id"] = model["modelID"]
+            translated["modelID"] = model["modelID"]
         if "limit" in model:
             limit = model["limit"]
             if (not isinstance(limit, dict) or not {"context", "output"} <= limit.keys() <= {"input", "context", "output"}
@@ -402,11 +400,12 @@ def _seed_opencode_v2_providers(host: dict, seeded: dict) -> None:
     if not isinstance(native, dict) or not native:
         return
     legacy = seeded.get("provider")
-    providers = legacy if isinstance(legacy, dict) else {}
+    providers = {}
     disabled = []
     for key, entry in native.items():
         # Native definitions have precedence, including a refused definition.
-        providers.pop(key, None)
+        if isinstance(legacy, dict):
+            legacy.pop(key, None)
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", key, re.ASCII):
             log("sanitizer: skipped an unsupported OpenCode provider ID; configure it inside the sandbox")
             continue
@@ -418,7 +417,7 @@ def _seed_opencode_v2_providers(host: dict, seeded: dict) -> None:
         else:
             providers[key] = provider
     if providers:
-        seeded["provider"] = providers
+        seeded["providers"] = providers
     if disabled:
         seeded.setdefault("disabled_providers", []).extend(disabled)
         log("sanitizer: disabled unsupported OpenCode provider definitions; configure these providers "

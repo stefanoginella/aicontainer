@@ -256,10 +256,7 @@ class OpenCodeProviderSeedTests(unittest.TestCase):
         seeded, _ = self.seed({"provider": legacy, "providers": {"azure": native}})
         self.assertNotIn("disabled_providers", seeded)
         self.assertNotIn("azure-cognitive-services", seeded.get("provider", {}))
-        self.assertEqual(seeded["provider"]["azure"], {
-            "npm": "@ai-sdk/openai", "models": {"a": {}},
-            "options": {"baseURL": "https://models.example.test/v1"},
-        })
+        self.assertEqual(seeded["providers"]["azure"], native)
         seeded, _ = self.seed({"provider": legacy})
         self.assertEqual(seeded["disabled_providers"], ["azure"])
 
@@ -283,9 +280,10 @@ class OpenCodeProviderSeedTests(unittest.TestCase):
                 self.assertEqual(seeded["model"], config["model"])
                 self.assertEqual(seeded["small_model"], config["small_model"])
                 self.assertEqual(seeded["provider"]["legacy"], {"name": "Legacy"})
-                self.assertEqual(seeded["provider"]["acme"], {
-                    "name": "Local models", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": url},
-                    "models": {"alias": {"id": "upstream/chat-2", "name": "Chat model",
+                self.assertNotIn("acme", seeded["provider"])
+                self.assertEqual(seeded["providers"]["acme"], {
+                    "name": "Local models", "package": package, "settings": {"baseURL": url},
+                    "models": {"alias": {"modelID": "upstream/chat-2", "name": "Chat model",
                                          "limit": {"context": 4096, "output": 512}}},
                 })
                 self.assertNotIn(marker, json.dumps(seeded) + messages)
@@ -303,6 +301,7 @@ class OpenCodeProviderSeedTests(unittest.TestCase):
                 seeded, messages = self.seed(config)
                 self.assertEqual(seeded["model"], config["model"])
                 self.assertNotIn("openai", seeded.get("provider", {}))
+                self.assertNotIn("openai", seeded.get("providers", {}))
                 self.assertEqual(seeded["disabled_providers"], ["openai"])
                 self.assertIn("configure these providers inside the sandbox", messages)
                 self.assertNotIn(marker, json.dumps(seeded) + messages)

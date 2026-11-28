@@ -717,7 +717,7 @@ const PINNED = [
   { name: 'Docker apt key', kind: 'fingerprints', url: /^https:\/\/download\.docker\.com\/linux\/[a-z]+\/gpg$/, args: ['DOCKER_KEYRING_FINGERPRINTS'] },
 ];
 // Official self-updating installers: deliberately floating (docs/contributing/image-integrity.md).
-const FLOATING = ['https://claude.ai/install.sh', 'https://chatgpt.com/codex/install.sh', 'https://opencode.ai/install'];
+const FLOATING = ['https://claude.ai/install.sh', 'https://chatgpt.com/codex/install.sh', 'https://opencode.ai/v2/install'];
 // zsh theme and plugins: [repository, commit ARG]; the branch comes from the
 // ARG's renovate comment.
 const GIT_PINS = [
@@ -903,10 +903,10 @@ const SELF_TESTS = [
   ['heredoc script with an unpinned download', '# uv (Python package manager)\n',
     "RUN <<'SH'\nset -eu\ncurl -fsSL --proto '=https' --tlsv1.2 -o /tmp/x https://example.com/x.sh\nbash /tmp/x\nSH\n# uv (Python package manager)\n", 'has no pin'],
   ['heredoc script without set -eu', '# uv (Python package manager)\n',
-    "RUN <<'SH'\ntmp=$(mktemp -d)\ncurl -fsSL --proto '=https' --tlsv1.2 -o \"$tmp/i\" https://opencode.ai/install\nbash \"$tmp/i\"\nSH\n# uv (Python package manager)\n", 'does not start with "set -eu;"'],
+    "RUN <<'SH'\ntmp=$(mktemp -d)\ncurl -fsSL --proto '=https' --tlsv1.2 -o \"$tmp/i\" https://opencode.ai/v2/install\nbash \"$tmp/i\"\nSH\n# uv (Python package manager)\n", 'does not start with "set -eu;"'],
   ['curl piped into tar', /curl (-fsSL --proto '=https' --tlsv1\.2) -o "\$tmp\/fzf\.tar\.gz" \\\n\s+("[^"]+");/, 'curl $1 $2 | tar -xz -C "$tmp";', 'plain command'],
   ['curl piped into sh', /curl (-fsSL --proto '=https' --tlsv1\.2) -o "\$tmp\/install\.sh" (https:\/\/claude\.ai\/install\.sh);/, 'curl $1 $2 | bash;', 'pipes into a shell'],
-  ['download in command substitution', /bash "\$tmp\/install" --no-modify-path;/, 'sh -c "$(curl -fsSL https://opencode.ai/install)";', 'command substitution'],
+  ['download in command substitution', /bash "\$tmp\/install" --no-modify-path;/, 'sh -c "$(curl -fsSL https://opencode.ai/v2/install)";', 'command substitution'],
   ['unknown download', '# uv (Python package manager)\n', "RUN set -eu; curl -fsSL --proto '=https' --tlsv1.2 -o /tmp/x https://example.com/t.tgz; tar -xzf /tmp/x\n# uv (Python package manager)\n", 'has no pin'],
   ['curl without --proto', /curl -fsSL --proto '=https' (--tlsv1\.2 -o "\$tmp\/install\.sh" https:\/\/claude)/, 'curl -fsSL $1', 'without --proto'],
   ['curl without -f', /curl -fsSL (--proto '=https' --tlsv1\.2 -o "\$tmp\/docker\.asc")/, 'curl -sSL $1', 'curl without -f'],
@@ -937,7 +937,7 @@ const SELF_TESTS = [
   ['set -euo pipefail is accepted', /RUN set -eu;/g, 'RUN set -euo pipefail;', null],
   ['RUN --mount flags are accepted', /RUN set -eu;/g, 'RUN --mount=type=cache,target=/var/cache/apt,sharing=locked set -eu;', null],
   ['a heredoc script is accepted', '# uv (Python package manager)\n',
-    "RUN <<'SH'\nset -eu\ntmp=$(mktemp -d)\ncurl -fsSL --proto '=https' --tlsv1.2 -o \"$tmp/i\" https://opencode.ai/install\nbash \"$tmp/i\" --no-modify-path\nSH\n# uv (Python package manager)\n", null],
+    "RUN <<'SH'\nset -eu\ntmp=$(mktemp -d)\ncurl -fsSL --proto '=https' --tlsv1.2 -o \"$tmp/i\" https://opencode.ai/v2/install\nbash \"$tmp/i\" --no-modify-path\nSH\n# uv (Python package manager)\n", null],
 ];
 
 function selfTest(source) {

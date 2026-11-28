@@ -149,7 +149,7 @@ project. It is the source of truth for what lands in user repositories.
 - `hooks/` holds four files. The image copies all four root-owned to
   `/etc/aic/hooks/`:
   - `pre-tool-use.sh`, the shared guardrail.
-  - `opencode-guardrail.js`, the thin OpenCode adapter.
+  - `opencode-guardrail.js`, the OpenCode 2 adapter. Its root-owned plugin directory links to this file as `index.js`.
   - `agent-status.py`, the opt-in, metadata-only Claude/Codex lifecycle relay.
   - `claude-settings.json`, the base of the Claude managed settings.
 - `AIC_HOOK_FILES` in `lib/aic/identity.sh` is the only list of these files.

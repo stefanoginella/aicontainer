@@ -239,7 +239,7 @@ these commands:
 
 - Claude Code: `claude update`
 - Codex: the official `install.sh` of Codex, with `CODEX_NON_INTERACTIVE=1`
-- OpenCode: `opencode upgrade`
+- OpenCode: the native `opencode upgrade --method curl` with its private install home
 
 The refresh has these properties:
 
@@ -253,8 +253,8 @@ The refresh has these properties:
   `chatgpt.com/codex/install.sh` redirects to `releases.openai.com`. The
   default allowlist does not hold these update-only hosts, so each updater
   waited about 90 s and failed. Do not add them to the default allowlist for
-  an update. OpenCode still upgrades: it uses `opencode.ai` (which it needs to
-  run) and the GitHub hosts of the default allowlist. Guarded by the
+  an update. OpenCode still upgrades through `opencode.ai` and the npm registry.
+  Both are on the default allowlist. Guarded by the
   "declared firewall keeps baked Claude and Codex" test in
   `tests/test-aic-auth-sync.py`.
 
@@ -264,8 +264,10 @@ Rules for each updater:
   it. The download uses only HTTPS and has limits. Keep `CODEX_HOME` on its
   separate rootfs package cache. Keep `CODEX_INSTALL_DIR=~/.local/bin`. Thus
   the project state stays isolated, and no shell startup file changes.
-- **OpenCode:** It installs with `--no-modify-path` and upgrades in place. It
-  never touches rc files.
+- **OpenCode:** The installer and updater use
+  `~/.local/share/aic-tools/opencode` as their private home. The updater
+  runs the native binary there. It preserves the public launcher at
+  `~/.opencode/bin/opencode` and the managed shell startup files.
 - The three updaters run in parallel. Each updater writes only its own binary
   and package directory.
 

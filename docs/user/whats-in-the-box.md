@@ -82,7 +82,7 @@ the agent can write.
 - Claude: `permissions.defaultMode=bypassPermissions` and the hook.
 - Codex: `approval_policy=never`, `sandbox_mode=danger-full-access`, and the
   managed hook.
-- OpenCode: `permission."*"=allow` and the guardrail plugin.
+- OpenCode 2 uses an `allow` rule for all actions and the managed guardrail plugin.
 
 For the preference allowlist, see
 [Config seeding from the host](multi-project.md).

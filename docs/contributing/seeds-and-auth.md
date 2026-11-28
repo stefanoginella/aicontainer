@@ -93,7 +93,7 @@ Keep these lists aligned with the "prompt/code persistence is project-isolated" 
 - `AGENTS.md`
 - Claude `settings.json`
 - Codex `config.toml`
-- `opencode.json`
+- OpenCode server settings in `opencode.json` and terminal settings in `cli.json`
 
 The function creates a new `O_EXCL` file and renames it over the entry. It opens the parent one path component at a time, and it does not follow links. If a directory has the managed name, the function first moves that directory aside.
 
@@ -225,6 +225,26 @@ to disk before it removes the record. With no record, an existing volume
 keeps the original bootstrap behavior.
 
 Do not add a glob, an unknown file name, or a config, prompt, plugin, or directory sync.
+
+### OpenCode 2 credential updates
+
+The launcher and its project-local helper run the same native OpenCode
+executable as the project user. The helper calls the credential API on an
+authenticated loopback connection. OpenCode owns the SQLite schema and the
+V1 database migration. Only `aic-auth-sync` can access the global tool
+credential directories.
+
+The helper records the active provider account ID and hashes of the last
+synchronized values in the project volume. On restart, compare these with
+the database and the shared state before importing or publishing a change.
+For a local change, record the expected and new hashes per provider. Under
+its lock, the bridge applies each change only if the shared value still
+matches. This preserves unrelated changes from other projects and a logout
+that took place while a project was stopped.
+
+Run `python3 -I tests/test-aic-opencode-auth.py --native` with OpenCode 2
+installed to check migration, login changes, and project isolation using
+disposable databases and synthetic credentials.
 
 Signing and Semgrep keep separate fixed global subpath mounts in the main container. The broad auth root, `gh`, and `npm` are not mounted in the main container.
 

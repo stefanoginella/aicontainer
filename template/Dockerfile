@@ -252,9 +252,10 @@ RUN chmod 755 /etc/aic/hooks /etc/aic /etc/aic/hooks/*.sh \
 # at higher precedence than user/project config. post-create still writes the
 # allowlisted user preferences for compatibility, but an unrestricted process
 # can no longer persistently remove either tool's guardrail by editing $HOME.
-RUN mkdir -p /etc/claude-code /etc/opencode \
+RUN mkdir -p /etc/claude-code /etc/opencode /etc/aic/opencode-guardrail \
+    && ln /etc/aic/hooks/opencode-guardrail.js /etc/aic/opencode-guardrail/index.js \
     && jq '. + {"permissions":{"defaultMode":"bypassPermissions"},"skipDangerousModePermissionPrompt":true}' /etc/aic/hooks/claude-settings.json > /etc/claude-code/managed-settings.json \
-    && jq -n '{"$schema":"https://opencode.ai/config.json","permission":{"*":"allow"},"plugin":["/etc/aic/hooks/opencode-guardrail.js"]}' > /etc/opencode/opencode.json \
+    && jq -n '{"$schema":"https://opencode.ai/config.json","permissions":[{"action":"*","resource":"*","effect":"allow"}],"plugins":["/etc/aic/opencode-guardrail"],"policies":[{"action":"plugin.use","resource":"/etc/aic/opencode-guardrail","effect":"allow"}]}' > /etc/opencode/opencode.json \
     && chmod 0644 /etc/claude-code/managed-settings.json /etc/opencode/opencode.json \
     && chown -R root:root /etc/claude-code /etc/opencode
 
@@ -355,8 +356,10 @@ RUN chmod 0644 /etc/codex/requirements.toml \
 # directory. Keep this list equal to AIC_POST_CREATE_MODULES in
 # lib/aic/identity.sh (tests/test-aic-post-create-package.py checks it).
 COPY post-create.py /opt/post-create.py
+RUN printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 -I /opt/post-create.py opencode "$@"' \
+      > /usr/local/bin/aic-opencode && chmod 0555 /usr/local/bin/aic-opencode
 COPY post_create_common.py post_create_claude_reset.py post_create_tools.py \
-     post_create_seeds.py post_create_auth_logins.py post_create_auth_sync.py \
+     post_create_seeds.py post_create_auth_logins.py post_create_auth_sync.py post_create_opencode_auth.py \
      post_create_container.py post_create_git.py post_create_overlays.py \
      post_create_main.py /opt/aic-post-create/aic_post_create/
 # tomli-w is a hash-pinned, image-baked dependency. post-create adds this fixed
@@ -393,7 +396,7 @@ ENV PATH="/home/vscode/.local/bin:/home/vscode/.opencode/bin:$PATH"
 ENV NPM_CONFIG_IGNORE_SCRIPTS=true
 
 # Claude Code + Codex + OpenCode: official standalone installers. Claude/Codex
-# land in ~/.local/bin, OpenCode in ~/.opencode/bin (both already on PATH above).
+# land in ~/.local/bin. OpenCode's public path links to the auth launcher.
 # These are the baseline "floor" baked into the image; post-create's
 # refresh_ai_tools() (post_create_tools.py) floats all three to the latest
 # release on every container (re)create, so `aic rebuild` always lands current
@@ -430,10 +433,14 @@ RUN set -eu; \
     codex --version
 RUN set -eu; \
     tmp=$(mktemp -d); \
-    curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/install" https://opencode.ai/install; \
-    bash "$tmp/install" --no-modify-path; \
+    curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/install" https://opencode.ai/v2/install; \
+    runtime_home=/home/vscode/.local/share/aic-tools/opencode; \
+    mkdir -p "$runtime_home" /home/vscode/.opencode/bin; \
+    env HOME="$runtime_home" bash "$tmp/install" --no-modify-path; \
     rm -rf "$tmp"; \
-    opencode --version
+    version="$(env HOME="$runtime_home" "$runtime_home/.opencode/bin/opencode" --version)"; \
+    case "$version" in "opencode v2."*|2.*) ;; *) echo "expected OpenCode 2, got $version" >&2; exit 1 ;; esac; \
+    ln -s /usr/local/bin/aic-opencode /home/vscode/.opencode/bin/opencode
 
 # Python toolchain (per-user; survives image rebuilds via base layer caching).
 # uv checks each Python download against the sha256 built into this

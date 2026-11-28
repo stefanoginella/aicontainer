@@ -64,8 +64,15 @@ class ToolRefreshTests(unittest.TestCase):
         barrier = threading.Barrier(3, timeout=10)
         started: list[str] = []
 
-        def fake_command(name, _cmd, _timeout, _env) -> None:
+        def fake_command(name, cmd, _timeout, env, *, cwd=None) -> None:
             started.append(name)
+            if name == "opencode":
+                self.assertEqual(cmd, [str(TOOLS.OPENCODE_BINARY), "upgrade", "--method", "curl"])
+                self.assertEqual(cwd, TOOLS.OPENCODE_RUNTIME_HOME)
+                self.assertEqual(env["HOME"], str(cwd))
+                self.assertEqual(env["PATH"].split(":")[0], str(TOOLS.OPENCODE_BINARY.parent))
+                self.assertNotIn("OPENCODE_DB", env)
+                self.assertNotIn("XDG_DATA_HOME", env)
             barrier.wait()
 
         def fake_codex(env) -> None:
@@ -77,7 +84,8 @@ class ToolRefreshTests(unittest.TestCase):
             claude_home = Path(temp)
             (claude_home / ".claude.json").write_text("{}\n")
             with (
-                mock.patch.dict(os.environ, {"AIC_FREEZE_TOOLS": ""}),
+                mock.patch.dict(os.environ, {"AIC_FREEZE_TOOLS": "", "OPENCODE_DB": "/project/db",
+                                             "XDG_DATA_HOME": "/project/data"}),
                 mock.patch.object(TOOLS, "CLAUDE_HOME", claude_home),
                 mock.patch.object(
                     TOOLS, "FIREWALL_ENABLE_MARKER", claude_home / "no-firewall-enable"
@@ -89,6 +97,18 @@ class ToolRefreshTests(unittest.TestCase):
 
         self.assertEqual(sorted(started), ["claude", "codex", "opencode"])
 
+    def test_opencode_freeze_and_unavailable_update(self) -> None:
+        with mock.patch.object(TOOLS.subprocess, "run", side_effect=OSError("offline")) as run:
+            with mock.patch.dict(os.environ, {"AIC_FREEZE_TOOLS": "1"}), redirect_stderr(io.StringIO()):
+                TOOLS.refresh_ai_tools({"opencode"})
+            run.assert_not_called()
+            messages = io.StringIO()
+            with mock.patch.dict(os.environ, {"AIC_FREEZE_TOOLS": "0"}), redirect_stderr(messages):
+                TOOLS.refresh_ai_tools({"opencode"})
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0], [str(TOOLS.OPENCODE_BINARY), "upgrade", "--method", "curl"])
+            self.assertIn("keeping baked version", messages.getvalue())
+
     def test_declared_firewall_keeps_baked_claude_and_codex(self) -> None:
         # Behind the firewall, `claude update` (downloads.claude.ai) and the
         # Codex installer (releases.openai.com) wait for their time limits and
@@ -96,7 +116,7 @@ class ToolRefreshTests(unittest.TestCase):
         # hosts of the default allowlist, so it still runs.
         started: list[str] = []
 
-        def fake_command(name, _cmd, _timeout, _env) -> None:
+        def fake_command(name, _cmd, _timeout, _env, *, cwd=None) -> None:
             started.append(name)
 
         def fake_codex(_env) -> None:

@@ -75,7 +75,9 @@ The Dockerfile also bakes these items:
 Codex and OpenCode install through their standalone installers, not through npm:
 
 - Codex: `chatgpt.com/codex/install.sh`.
-- OpenCode: `opencode.ai/install` with `--no-modify-path`, into `~/.opencode/bin`.
+- OpenCode 2: `opencode.ai/v2/install` with `--no-modify-path` and the private
+  install home `~/.local/share/aic-tools/opencode`. The public
+  `~/.opencode/bin/opencode` links to the root-managed launcher.
 
 This choice is deliberate, so that self-update works. The cost: the two tools are outside the `NPM_CONFIG_MIN_RELEASE_AGE` quarantine. The quarantine still covers npx MCPs.
 
@@ -138,18 +140,15 @@ This hook sends optional informational callbacks from the Claude and Codex manag
 
 ## `template/hooks/opencode-guardrail.js`
 
-This file is the OpenCode part of the same guardrail. It is a plugin with no dependencies. Its `tool.execute.before` does these steps:
+OpenCode 2 loads a root-owned local plugin directory from
+`/etc/opencode/opencode.json`. Its entry point registers an
+`execute.before` tool hook during setup. The plugin maps tool names and
+paths to the input of `pre-tool-use.sh`. Only the shared script defines
+the rules. A denied operation or a failed hook stops the tool call.
 
-1. It maps the OpenCode `{tool, args}` to the JSON that `pre-tool-use.sh` reads on stdin.
-2. It runs `pre-tool-use.sh` with `spawnSync`.
-3. It `throw`s when the script exits with status 2.
-
-The root-managed `/etc/opencode/opencode.json` wires the plugin by absolute path. There is no trust prompt. The plugin runs even with `permission."*"=allow`.
-
-- Keep the logic in `pre-tool-use.sh`, the single source of truth. The shim only maps and dispatches.
-- Do not add a second native `permission` deny. It could diverge from the hook.
-
-Guarded by the "opencode guardrail blocks a .env read" test.
+The "OpenCode guardrail blocks a .env read" smoke runs OpenCode against a
+loopback model. It checks the tool result for an ordinary read and the
+guardrail error for a synthetic protected file.
 
 ## `template/aic-chown-volumes` and `template/aic-lock-user-config`
 

@@ -220,6 +220,7 @@ jobs:
               "legacy-public": {"api": "https://fixture.example.test/v1"}
             },
             "providers": {
+              "anthropic": { "package": "unsupported-smoke-adapter", "models": {} },
               "aic-smoke-provider": {
                 "package": "@opencode/ai/providers/openai-compatible",
                 "settings": {
@@ -495,13 +496,16 @@ jobs:
               || { echo "FAIL: launcher rendered \"$out\""; exit 1; }
             echo "OK: personal statusline is root-locked, launcher-run, and wired into Claude Code"
           '
-          devcontainer exec --workspace-folder . opencode debug config \
-            | jq -e '.mcp.aicV2Local.enabled == false and .mcp.aicV2Local.command == ["npx", "@example/aic-smoke"]
-                and .model == "aic-smoke-provider/coder"
-                and .provider["aic-smoke-provider"].npm == "@ai-sdk/openai-compatible"
-                and .provider["aic-smoke-provider"].options.baseURL == "https://opencode-provider.example.test/v1"
-                and .provider["aic-smoke-provider"].models.coder.id == "sandbox-coder"
-                and (.provider["aic-smoke-provider"].options | has("apiKey") | not)' >/dev/null
+          devcontainer exec --workspace-folder . opencode debug config --standalone \
+            | jq -e 'any(.[] | .info?;
+                .mcp.servers.aicV2Local.disabled == true
+                and .mcp.servers.aicV2Local.command == ["npx", "@example/aic-smoke"]
+                and .model == {"providerID":"aic-smoke-provider","model":"coder"}
+                and .providers["aic-smoke-provider"].package == "@opencode/ai/providers/openai-compatible"
+                and .providers["aic-smoke-provider"].settings.baseURL == "https://opencode-provider.example.test/v1"
+                and .providers["aic-smoke-provider"].models.coder.modelID == "sandbox-coder"
+                and (.providers["aic-smoke-provider"].settings | has("apiKey") | not)
+                and any(.policies[]?; .action == "provider.use" and .resource == "anthropic" and .effect == "deny"))' >/dev/null
       - name: Smoke test - AI CLIs resolve (Codex is standalone, not npm)
         working-directory: /tmp/proj
         run: |
@@ -516,7 +520,14 @@ jobs:
             done
             codex features list >/dev/null
           '
-          devcontainer exec --workspace-folder . opencode --version
+          devcontainer exec --workspace-folder . sh -ec '
+            native=/home/vscode/.local/share/aic-tools/opencode/.opencode/bin/opencode
+            test "$(readlink "$HOME/.opencode/bin/opencode")" = /usr/local/bin/aic-opencode
+            test "$(stat -c "%U" /usr/local/bin/aic-opencode)" = root
+            version="$(opencode --version)"
+            test "$version" = "$("$native" --version)"
+            case "$version" in "opencode v2."*|2.*) ;; *) exit 1 ;; esac
+          '
           devcontainer exec --workspace-folder . gh --version
           devcontainer exec --workspace-folder . uv --version
           # Codex must be the official standalone install in ~/.local/bin, not an
@@ -529,12 +540,12 @@ jobs:
             */.local/bin/codex) echo "OK: codex is the standalone install" ;;
             *) echo "FAIL: codex not in ~/.local/bin (got '$codex_path'); npm install may have crept back"; exit 1 ;;
           esac
-          # OpenCode is the standalone installer into ~/.opencode/bin (so
-          # `opencode upgrade` works and it skips the npm quarantine).
+          # This public path starts the system-managed launcher. The native
+          # OpenCode installation and its updater live under aic-tools.
           oc_path=$(devcontainer exec --workspace-folder . bash -lc 'command -v opencode' | tr -d '\r' | tail -1)
           echo "opencode resolves to: $oc_path"
           case "$oc_path" in
-            */.opencode/bin/opencode) echo "OK: opencode is the standalone install" ;;
+            */.opencode/bin/opencode) echo "OK: opencode resolves to its managed launcher" ;;
             *) echo "FAIL: opencode not in ~/.opencode/bin (got '$oc_path')"; exit 1 ;;
           esac
       - name: Smoke test - tool self-update works with rc files root-locked
@@ -558,7 +569,12 @@ jobs:
               CODEX_HOME=/home/vscode/.local/share/aic-tools/codex \
               CODEX_INSTALL_DIR=/home/vscode/.local/bin \
               sh "$codex_installer"
-            opencode upgrade
+            runtime_home=/home/vscode/.local/share/aic-tools/opencode
+            native="$runtime_home/.opencode/bin/opencode"
+            (cd "$runtime_home" && env -u OPENCODE_DB HOME="$runtime_home" \
+              PATH="$runtime_home/.opencode/bin:$PATH" "$native" upgrade --method curl)
+            test "$(readlink "$HOME/.opencode/bin/opencode")" = /usr/local/bin/aic-opencode
+            test "$(opencode --version)" = "$("$native" --version)"
             [ "$(stat -c %U:%a /etc/aic/shell/zsh/.zshrc)" = "root:444" ] || { echo "managed .zshrc lock changed during refresh"; exit 1; }
             echo "OK: claude + codex + opencode refresh cleanly with rc files locked"
           '
@@ -1024,30 +1040,12 @@ jobs:
       - name: Smoke test - OpenCode guardrail blocks a .env read
         working-directory: /tmp/proj
         run: |
-          # post-create must force permission=allow + wire the guardrail plugin,
-          # and the shim must block a .env read by shelling out to the shared
-          # pre-tool-use.sh. (A full `opencode run` needs an authed model, so we
-          # exercise the plugin's tool.execute.before hook directly via node —
-          # this proves the mapping + script integration; plugin-load-without-
-          # trust-prompt is checked manually per the release notes.)
-          devcontainer exec --workspace-folder . bash -lc '
-            set -e
-            cfg=$HOME/.config/opencode/opencode.json
-            grep -qF "\"*\": \"allow\"" "$cfg" || { echo "FAIL: opencode permission not forced to allow"; exit 1; }
-            grep -qF "/etc/aic/hooks/opencode-guardrail.js" "$cfg" || { echo "FAIL: guardrail plugin not wired in opencode.json"; exit 1; }
-            cd /workspace
-            printf "SECRET=hunter2\n" > .env
-            node --input-type=module -e "
-              import { AicGuardrail } from \"/etc/aic/hooks/opencode-guardrail.js\";
-              const h = await AicGuardrail();
-              let blocked = false;
-              try { await h[\"tool.execute.before\"]({tool:\"read\"}, {args:{filePath:\"/workspace/.env\"}}); }
-              catch { blocked = true; }
-              if (!blocked) { console.error(\"FAIL: guardrail did not block .env read\"); process.exit(1); }
-              await h[\"tool.execute.before\"]({tool:\"read\"}, {args:{filePath:\"/workspace/.devcontainer/devcontainer.json\"}});
-              console.log(\"OK: opencode guardrail blocks .env, allows a normal read\");
-            "
-          '
+          devcontainer exec --workspace-folder . jq -e \
+            'any(.permissions[]; . == {"action":"*","resource":"*","effect":"allow"})
+              and (.plugins | index("/etc/aic/opencode-guardrail") != null)' \
+            /home/vscode/.config/opencode/opencode.json >/dev/null
+          devcontainer exec --workspace-folder . /usr/bin/python3 -I - \
+            < "$GITHUB_WORKSPACE/tests/fixtures/opencode-guardrail.py"
 
       - name: Smoke test - scoped sudo cannot chown arbitrary paths
         working-directory: /tmp/proj
@@ -1397,6 +1395,17 @@ jobs:
             echo "OK: /etc/aic/hooks holds exactly the managed hook files"
           ' _ "$hooks"
 
+      - name: Smoke test - native OpenCode 1 sessions migrate and OpenCode 2 shares only provider credentials
+        working-directory: /tmp/proj
+        run: |
+          set -euo pipefail
+          project=$(sed -n 's/^AIC_PROJECT_NAME=//p' .devcontainer/.env)
+          cid=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=devcontainer)
+          image=$(docker inspect --format '{{.Image}}' "$cid")
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true \
+            --entrypoint /usr/bin/python3 -v "$GITHUB_WORKSPACE/tests:/aic-tests:ro" \
+            "$image" -I /aic-tests/test-aic-opencode-auth.py --native
+
       - name: Smoke test - prompt/code persistence is project-isolated
         working-directory: /tmp/proj
         run: |
@@ -1669,6 +1678,25 @@ jobs:
               bc63c0d43b23e2405525c73263880e5a1c461bc10ba8746656dcb212bd2937a2
             echo "OK: OpenCode auth.json/account.json round-trip exactly without logging payloads"
           '
+
+          # Use OpenCode's own API in A and an independently running V2
+          # process in B. These synthetic keys never leave the two sandboxes.
+          login=$(devcontainer exec --workspace-folder . opencode api POST /api/credential --standalone \
+            --data '{"integrationID":"aic-fixture","value":{"type":"key","key":"aic-v2-smoke"}}')
+          cid=$(jq -er '.data.id' <<<"$login")
+          wait_v2() {
+            local workspace=$1 wanted=$2 count
+            for _ in $(seq 1 30); do
+              count=$(devcontainer exec --workspace-folder "$workspace" opencode auth export --standalone \
+                | jq '[.[] | select(.integrationID == "aic-fixture" and .value.key == "aic-v2-smoke")] | length')
+              [ "$count" != "$wanted" ] || return 0
+              sleep 1
+            done
+            return 1
+          }
+          wait_v2 /tmp/proj-b 1
+          devcontainer exec --workspace-folder . opencode api DELETE "/api/credential/$cid" --standalone >/dev/null
+          wait_v2 /tmp/proj-b 0
 
           for workspace in /tmp/proj /tmp/proj-b; do
             project_name=$(sed -n 's/^AIC_PROJECT_NAME=//p' "$workspace/.devcontainer/.env")

@@ -100,6 +100,7 @@ class ManagedFileResetTests(unittest.TestCase):
             self.codex_home / "config.toml",
             self.opencode_config / "AGENTS.md",
             self.opencode_config / "opencode.json",
+            self.opencode_config / "cli.json",
         ]
 
     def assert_fresh_managed_file(self, path: Path) -> None:
@@ -598,8 +599,8 @@ class MainStepIsolationTests(unittest.TestCase):
             run = stack.enter_context(mock.patch.object(TOOLS.subprocess, "run", return_value=mock.Mock(stdout=b"")))
 
             for failed_setup, commands in (
-                ("setup_claude", ["curl", "sh", "opencode"]),
-                ("setup_codex", ["claude", "opencode"]),
+                ("setup_claude", ["curl", "sh", str(TOOLS.OPENCODE_BINARY)]),
+                ("setup_codex", ["claude", str(TOOLS.OPENCODE_BINARY)]),
                 ("setup_opencode", ["claude", "curl", "sh"]),
             ):
                 with self.subTest(failed_setup=failed_setup):

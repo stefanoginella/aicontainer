@@ -12,7 +12,9 @@ container is created or recreated, `post-create.py` does these steps:
 
 - It runs `claude update`.
 - It runs the official unattended Codex installer again.
-- It runs `opencode upgrade`.
+- It runs the OpenCode 2 native updater in the same private directory
+  that the image installer used. The public `opencode` launcher uses the
+  updated binary.
 
 The pinned image is only the baseline below these updates. The three updates
 run at the same time. They start after your Git identity and settings are in
@@ -40,9 +42,27 @@ in `.devcontainer/docker-compose.override.yml`.
 > **Note:** Codex and OpenCode install through their official standalone
 > installers (not npm). This is the same method as the native Claude
 > installer. Codex refreshes when its installer runs again without prompts.
-> OpenCode uses `opencode upgrade`. The `NPM_CONFIG_MIN_RELEASE_AGE` npm
+> OpenCode uses `opencode upgrade --method curl`. The `NPM_CONFIG_MIN_RELEASE_AGE` npm
 > quarantine does not apply to these two CLIs. The quarantine still applies to
 > npx-based MCP servers.
+
+## Upgrade an existing OpenCode 1 project
+
+1. Run `aic down` to stop the project before making a backup.
+2. If you need a way back to V1, back up the project's
+   `<compose-project>_aic-sessions` Docker volume. Run `aic preflight` to
+   see its name. Protect this backup as you would a saved login.
+3. Update aicontainer, then run `aic sync` and `aic rebuild`. OpenCode 2
+   migrates the database on first use. Check the session list and provider
+   logins. Port any personal V1 plugins. The image supplies the V2 guardrail.
+
+To return to V1, stop the project, restore the pre-upgrade sessions volume,
+and use the matching V1-based aicontainer release. See the
+[OpenCode migration guide](https://opencode.ai/docs/migrate-v1/).
+
+For later OpenCode 2 updates, run `aic rebuild`. This works with both
+pull-mode and build-mode projects. The update conditions are described in
+[Update the AI tools](#update-the-ai-tools).
 
 ## Update aicontainer
 

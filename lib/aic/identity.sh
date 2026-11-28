@@ -230,7 +230,7 @@ check_devcontainer_project_name () {
 # check read this list. It must equal the COPY list in template/Dockerfile and
 # the post_create_*.py files in template/: tests/test-aic-post-create-package.py
 # checks this.
-AIC_POST_CREATE_MODULES="post_create_common.py post_create_claude_reset.py post_create_tools.py post_create_seeds.py post_create_auth_logins.py post_create_auth_sync.py post_create_container.py post_create_git.py post_create_overlays.py post_create_main.py"
+AIC_POST_CREATE_MODULES="post_create_common.py post_create_claude_reset.py post_create_tools.py post_create_seeds.py post_create_auth_logins.py post_create_auth_sync.py post_create_opencode_auth.py post_create_container.py post_create_git.py post_create_overlays.py post_create_main.py"
 # AIC_HOOK_FILES is the only list in aic of the managed hook files. aic copies
 # only these from template/hooks/, so a stray file there (a __pycache__ from a
 # test run in a git checkout) never reaches a project. In build mode,
