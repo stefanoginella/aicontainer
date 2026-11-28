@@ -18,6 +18,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Connect rootless Docker to the runner's user systemd manager
+        run: |
+          uid=$(id -u)
+          sudo systemctl start "user@${uid}.service"
+          # setup-docker-action gives dockerd a private XDG_RUNTIME_DIR.
+          # Give runc the actual user bus for its transient container scopes.
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${uid}/bus"
+          busctl --user --no-pager status
+          echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"
       - uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
         with:
           rootless: true
