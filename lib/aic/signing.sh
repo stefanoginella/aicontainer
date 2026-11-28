@@ -106,28 +106,23 @@ signing_menu () {
   esac
 }
 
+# Run the installed CLI's key writer as vscode. This also covers running
+# containers created with an earlier image. stdin carries private input only.
+signing_update_key () {
+  local devcontainer="$1" action="$2" program
+  program="$(cat "$AIC_HOME/lib/signing-key.py")" || die "could not read the signing key helper"
+  [ -n "$program" ] || die "the signing key helper is empty"
+  "$devcontainer" exec --workspace-folder . /usr/bin/python3 -I -c "$program" "$action"
+}
+
 signing_do_auto () {
   local devcontainer="$1" register="$2" pub
-  # Generate (or reuse) the key as vscode inside the container; emit only the
-  # public key on stdout so we can capture it, diagnostics on stderr.
-  pub="$("$devcontainer" exec --workspace-folder . bash -lc '
-    set -euo pipefail
-    dir="$HOME/.config/aic-auth/signing"; key="$dir/id_ed25519"
-    mkdir -p "$dir"
-    if [ ! -f "$key" ]; then
-      ssh-keygen -t ed25519 -N "" -C "aicontainer sandbox signing key" -f "$key" >/dev/null
-      echo "aic: generated sandbox signing key" >&2
-    else
-      echo "aic: reusing existing sandbox signing key" >&2
-    fi
-    chmod 600 "$key"
-    printf auto > "$dir/mode"
-    cat "$key.pub"
-  ')" || die "failed to set up the signing key inside the container"
+  pub="$(signing_update_key "$devcontainer" auto)" || die "failed to set up the signing key inside the container"
+  [ -n "$pub" ] || die "the signing key helper returned no public key"
 
   printf "\naic: sandbox signing key ready:\n\n  %s\n\n" "$pub"
   if [ "$register" = "1" ]; then
-    signing_register "$devcontainer"
+    signing_register "$devcontainer" "$pub"
   else
     printf "aic: register it on GitHub as a *Signing Key* (not Authentication):\n"
     printf "       https://github.com/settings/ssh/new\n"
@@ -138,14 +133,15 @@ signing_do_auto () {
 }
 
 signing_register () {
-  local devcontainer="$1"
+  local devcontainer="$1" pub="$2"
   printf "aic: registering the signing key on GitHub via gh...\n"
-  if "$devcontainer" exec --workspace-folder . bash -lc '
+  # shellcheck disable=SC2016 # $1 is the public key passed to the container shell.
+  if "$devcontainer" exec --workspace-folder . /bin/bash -c '
     set -euo pipefail
-    gh api --method POST /user/ssh_signing_keys \
+    /usr/bin/gh api --method POST /user/ssh_signing_keys \
       -f "title=aicontainer ($(hostname))" \
-      -f "key=$(cat "$HOME/.config/aic-auth/signing/id_ed25519.pub")" >/dev/null
-  '; then
+      -f "key=$1" >/dev/null
+  ' aic-signing "$pub"; then
     printf "aic: registered as a signing key on your GitHub account.\n"
   else
     printf "aic: gh registration failed — most likely the gh token lacks the\n"
@@ -160,43 +156,27 @@ signing_do_byok () {
   local devcontainer="$1"
   if [ ! -t 0 ]; then
     # A private key is piped on stdin — install it (and derive the pubkey).
-    "$devcontainer" exec --workspace-folder . bash -lc '
-      set -euo pipefail
-      dir="$HOME/.config/aic-auth/signing"; key="$dir/id_ed25519"
-      mkdir -p "$dir"
-      cat > "$key"
-      chmod 600 "$key"
-      ssh-keygen -y -f "$key" > "$key.pub"
-      printf byok > "$dir/mode"
-      echo "aic: installed your signing key:" >&2
-      ssh-keygen -lf "$key.pub" >&2
-    ' || die "failed to install the provided key (must be an unencrypted private key)"
+    signing_update_key "$devcontainer" import || die "failed to install the provided key (must be an unencrypted private key)"
     printf "aic: register the pubkey on GitHub as a Signing Key: https://github.com/settings/ssh/new\n"
     printf "aic: then 'aic rebuild' to activate signing.\n"
     return
   fi
   # No piped key — record the mode and explain how to drop one in.
-  "$devcontainer" exec --workspace-folder . bash -lc '
-    set -euo pipefail
-    dir="$HOME/.config/aic-auth/signing"; mkdir -p "$dir"; printf byok > "$dir/mode"
-  ' || die "failed to set signing mode in the container"
+  signing_update_key "$devcontainer" byok || die "failed to set signing mode in the container"
   cat <<'BYOK_EOF'
 aic: bring-your-own-key mode set. Provide a *separate* signing key (not your
      host key) one of two ways:
        1) pipe it:   aic signing byok < /path/to/your_signing_key
        2) or place it in the container at
             ~/.config/aic-auth/signing/id_ed25519   (chmod 600)
-          e.g. via 'aic shell'; aic derives the .pub if it's absent.
+          e.g. via 'aic shell'; run 'aic signing auto' to print its public key.
 aic: register the pubkey on GitHub as a Signing Key, then 'aic rebuild'.
 BYOK_EOF
 }
 
 signing_do_disable () {
   local devcontainer="$1"
-  "$devcontainer" exec --workspace-folder . bash -lc '
-    set -euo pipefail
-    dir="$HOME/.config/aic-auth/signing"; mkdir -p "$dir"; printf disabled > "$dir/mode"
-  ' || die "failed to set signing mode in the container"
+  signing_update_key "$devcontainer" disabled || die "failed to set signing mode in the container"
   printf "aic: commit signing will be DISABLED inside the sandbox.\n"
   printf "aic: run 'aic rebuild' (or VS Code: Rebuild Container) to apply.\n"
 }

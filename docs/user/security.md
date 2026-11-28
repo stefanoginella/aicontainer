@@ -13,7 +13,7 @@ in a project. `aic up` also shows it automatically at the end of every run.
 | Surface | Crosses the boundary? |
 |---|---|
 | Project directory | **Yes, read-write** (`/workspace`). This is the one writable host path. `.devcontainer/` and the Git control files of the repository (config, hooks) are read-only. Submodules and nested repositories are not read-only: see [Threat model](#threat-model). |
-| Host Git / Claude / Codex / OpenCode config | Only a fixed, root-only, networkless one-shot sanitizer can see the raw files. The agent receives root-owned JSON that contains allowlisted preferences. The sanitizer removes executable Git config, inline credentials, MCP env/header secrets, and security-policy fields. See [Config seeding from the host](multi-project.md). |
+| Host Git / Claude / Codex / OpenCode config | A fixed, root-only, networkless one-shot sanitizer reads the raw files. The agent receives root-owned JSON with allowlisted preferences. The sanitizer removes executable Git config, credential fields and security-policy fields. It also skips MCP launch commands with unsupported arguments. See [Config seeding from the host](multi-project.md). |
 | Host shell startup files (`.zshrc`, `.bashrc`, fish config, p10k) and Claude `statusLine` | **Not automatically.** Shells start from root-managed aicontainer profiles, and aic drops the host `statusLine` command. Thus nothing on the host side plants startup code. You can opt in for each file: copy it into `~/.config/aicontainer/` (`rc.zsh`, `p10k.zsh`, `statusline.*`). These files cross verbatim and are root-locked in the container. See [Personal shell config and statusline](personal-config.md). |
 | Host home, `~/.ssh`, SSH-agent socket | **No.** aic does not mount or forward them. |
 | Host credentials (API keys, `gh` token, keychain) | **No.** aic forwards nothing automatically. You log in one time *inside* the container. |
@@ -23,7 +23,7 @@ in a project. `aic up` also shows it automatically at the end of every run.
 | `.env*` files | **Best-effort only.** The `.env` file of your project is physically in `/workspace`. The [PreToolUse hook](whats-in-the-box.md) refuses the obvious reads. But the hook matches file names in the tool call, so it is not a boundary. Keep secrets that you cannot lose out of the project directory. |
 | Session transcripts, prompt history, auto memory, user-level skills/plugins | They persist in a **path-unique per-project volume**. aic never writes them back to your host home or shares them with another checkout. aic resets user-level instructions, settings, Claude rules, and Claude MCP servers on each create. See [Multi-project model](multi-project.md). |
 | Host Docker daemon | **Object APIs are off by default.** Only proxy ping/version stay available. `--docker-read` opts into sensitive object/inspect/log/file APIs. `--docker` opts into read-write control of the host daemon for testcontainers / in-container Compose. See [Threat model](#threat-model). |
-| **Outbound network** | **Mostly open by default.** The container can reach the internet, your LAN, and services on your host machine. This includes services bound to `127.0.0.1`, through `host.docker.internal` on Docker Desktop and OrbStack. aic blocks IPv4/IPv6 link-local and common cloud-provider metadata endpoints on every create. To restrict the rest, opt in to the [network allowlist](network-allowlist.md). A committed `.devcontainer/firewall-enable` turns it on at every start. |
+| **Outbound network** | **Mostly open by default.** The container can reach the internet, your LAN, and services on your host machine. This includes services bound to `127.0.0.1`, through `host.docker.internal` on Docker Desktop and OrbStack. aic applies the cloud metadata and link-local block on every start, including a restart of the same container. To restrict the rest, opt in to the [network allowlist](network-allowlist.md). A committed `.devcontainer/firewall-enable` turns it on at every start. |
 
 The full reasons are in [Threat model](#threat-model). Give the most attention
 to the network row.
@@ -71,13 +71,14 @@ to the network row.
   - Scoped sudo exposes only fixed-purpose wrappers with hardcoded
     destinations. The volume helper also proves that each target is an
     ordinary named volume on the current container.
-- **Cloud metadata / link-local.** Every create adds strengthen-only drops for:
+- **Cloud metadata / link-local.** Every start applies drop rules for these ranges:
   - IPv4 link-local (`169.254.0.0/16`)
   - Alibaba metadata (`100.100.100.200`)
   - IPv6 link-local (`fe80::/10`)
   - AWS IMDSv6 (`fd00:ec2::254`)
 
-  These drops apply independently of the optional full allowlist.
+  On a runtime that cannot install these rules, default startup prints a warning and continues.
+  A project with a declared full allowlist stops if it cannot enable the firewall.
 - **Untrusted-repo guard.** Before aic-launched paths start Dev Containers,
   they do these steps:
   - Reject symlinked control inputs.

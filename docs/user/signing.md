@@ -39,12 +39,19 @@ the `write:ssh_signing_key` scope.
 
 ## Other modes
 
-- `aic signing byok` — install a *separate* signing key that you supply. Use
-  `aic signing byok < your_key`, or put the key at
-  `~/.config/aic-auth/signing/id_ed25519`.
+- `aic signing byok` — install a *separate*, unencrypted signing key with
+  `aic signing byok < your_key`. The command validates the input before it
+  replaces the shared key pair. Empty, malformed, or encrypted input gives
+  exit code 1 and preserves the previous key and mode.
 - `aic signing disable` — keep commits unsigned in the sandbox. This also
   stops the notice.
 - `aic signing status` — show the current state.
+
+If you place a key at `~/.config/aic-auth/signing/id_ed25519` yourself,
+run `aic signing auto` to check it and print its public key. This also
+repairs a missing or stale public key. If the existing private key is
+damaged, restore a valid copy with `aic signing byok`. To choose a new
+identity, follow the key replacement steps below.
 
 ## Where the key is and when it applies
 

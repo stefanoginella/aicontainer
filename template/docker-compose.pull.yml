@@ -28,11 +28,9 @@ services:
   devcontainer:
     image: ghcr.io/stefanoginella/aicontainer:latest
     pull_policy: missing
-    # Opt-in declarative firewall. When the project has
-    # .devcontainer/firewall-enable (on the read-only mount below), every start
-    # enables the allowlist, and a failure stops the container (fail closed).
-    # The rules do not survive a restart, so this is the start command, not a
-    # create step. Without the marker, this is a plain `sleep infinity`.
+    # Each start gets a fresh network namespace. Restore its metadata block
+    # before idling. With the marker, auto also installs the outbound allowlist
+    # and a failure stops the container.
     command:
       - /bin/sh
       - -c
@@ -42,6 +40,8 @@ services:
             echo "aic: .devcontainer/firewall-enable is set, but the firewall could not be enabled. The container stops." >&2
             exit 1
           }
+        else
+          /usr/bin/sudo -n /usr/local/bin/aic-firewall block-metadata || echo "aic: warning: could not install the metadata block" >&2
         fi
         exec sleep infinity
     # Bound a runaway agent (fork bomb / accidental infinite spawn) so it can't

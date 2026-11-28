@@ -1113,18 +1113,16 @@ grep -q "^AIC_STATUS_PROJECT_ID=$relay_name$" \
   || fail "enabled relay did not retain its managed project identity"
 out=$(cd "$TMP/relay-project" && HOME="$relay_home" \
   AIC_HOME="$ROOT" "$ROOT/aic" status 2>&1)
-grep -q 'relay:    enabled (host.docker.internal:8787)' <<<"$out" \
-  || fail "status did not report the enabled agent status relay"
-# A marker alone changes nothing until the generated .env is rewritten and the
-# container recreated. The diagnostic must say that instead of reporting a
-# relay the project is not running.
+grep -q 'relay:    enabled on host; container setting unavailable' <<<"$out" \
+  || fail "status claimed a container relay before the container was created"
+# An out-of-date generated .env also cannot establish the container's state.
 sed -i.bak 's/^AIC_STATUS_RELAY=1$/AIC_STATUS_RELAY=0/' \
   "$TMP/relay-project/.devcontainer/.env"
 rm -f "$TMP/relay-project/.devcontainer/.env.bak"
 out=$(cd "$TMP/relay-project" && HOME="$relay_home" \
   AIC_HOME="$ROOT" "$ROOT/aic" status 2>&1)
-grep -q 'relay:    enabled on host; pending aic rebuild' <<<"$out" \
-  || fail "status claimed a relay the project has not applied yet"
+grep -q 'relay:    enabled on host; container setting unavailable' <<<"$out" \
+  || fail "status treated the generated .env as proof of the container mode"
 (cd "$TMP/relay-project" && HOME="$relay_home" AIC_HOME="$ROOT" \
   "$ROOT/aic" sync >/dev/null)
 grep -q '^AIC_STATUS_RELAY=1$' "$TMP/relay-project/.devcontainer/.env" \
@@ -2278,6 +2276,7 @@ if [ "$tool" = docker ]; then
   case "${1:-} ${2:-}" in
     "context show") printf '%s\n' default; exit 0 ;;
     "context inspect") printf '%s\n' unix:///var/run/docker.sock; exit 0 ;;
+    "version --format") echo "${AIC_FAKE_ENGINE_VERSIONS:-26.0.0|1.45|1.45}"; exit 0 ;;
     # Socket runtime detection is a read-only query; answer "no daemon".
     "-H unix://"*) [ "${3:-}" = info ] && exit 1 ;;
     # Earlier-identity discovery lists the Compose project of every container
@@ -2370,6 +2369,15 @@ if [ "$tool" = docker ]; then
       printf '%s\n' "$last"
       exit 0
       ;;
+    "volume rm")
+      log_call "$@"
+      exit "${AIC_FAKE_RM_EXIT:-0}"
+      ;;
+    "volume ls")
+      log_call "$@"
+      printf '%s\n' "${AIC_FAKE_LISTED_VOLUMES:-}"
+      exit "${AIC_FAKE_LIST_EXIT:-0}"
+      ;;
     "system df") exit 0 ;;
   esac
 fi
@@ -2430,6 +2438,36 @@ grep -q '_aic-sessions>' "$log" || fail "destroy did not explicitly remove the h
 grep -q '_aic-sanitized-seed>' "$log" || fail "destroy did not explicitly remove the sanitizer volume"
 grep -q '<aic-auth-global>' "$log" && fail "destroy attempted to remove global auth"
 grep -q '<aic-shell-history>' "$log" && fail "destroy attempted to remove global shell history"
+
+# Compose can succeed despite a removal conflict. A successful list confirms
+# the two removals, including a volume Compose had already removed.
+destroy_fixture() {
+  (cd "$TMP/cleanup" && PATH="$fakebin:$PATH" AIC_TEST_LOG="$log" \
+    AIC_HOME="$ROOT" AIC_FAKE_RM_EXIT="${1}" AIC_FAKE_LIST_EXIT="${2}" \
+    AIC_FAKE_LISTED_VOLUMES="${3}" "$ROOT/aic" destroy --yes 2>&1)
+}
+project=$(managed_name "$TMP/cleanup")
+sessions="${project}_aic-sessions"
+seed="${project}_aic-sanitized-seed"
+out=$(destroy_fixture 1 0 "${sessions}-backup") || fail "destroy failed on already absent volumes: $out"
+grep -Fq "destroyed '$project'" <<<"$out" || fail "destroy did not confirm removal"
+for name in "$sessions" "$seed"; do
+  : > "$log"
+  rc=0
+  out=$(destroy_fixture 1 0 "$name") || rc=$?
+  [ "$rc" = 1 ] || fail "destroy returned $rc with retained volume $name"
+  grep -Fq "project volume '$name' still exists" <<<"$out" || fail "destroy hid retained volume $name"
+  grep -Fq "destroyed '$project'" <<<"$out" && fail "destroy claimed complete removal"
+  for target in "$sessions" "$seed"; do
+    grep -Fqx "docker <volume> <rm> <$target>" "$log" || fail "destroy missed volume $target"
+  done
+done
+rc=0
+out=$(destroy_fixture 0 1 "") || rc=$?
+[ "$rc" = 1 ] || fail "destroy accepted a failed Docker volume list"
+grep -Fq "could not verify removal of project volumes '$sessions' and '$seed'" <<<"$out" \
+  || fail "destroy did not name the volumes it could not verify"
+grep -Fq "destroyed '$project'" <<<"$out" && fail "destroy claimed success after the Docker error"
 
 # down, destroy, the status probe of preflight, and the running-container
 # probe of signing target the path-unique name with -p, and give the trusted
@@ -2919,7 +2957,14 @@ grep -q '<bash> <--noprofile> <--rcfile> </etc/aic/shell/bashrc> <-i>' "$log" \
   AIC_HOME="$ROOT" "$ROOT/aic" shell)
 grep -q "<fish> <--no-config> <-C> <source /etc/fish/conf.d/aic.fish>" "$log" \
   || fail "fish shell did not use the managed root-owned config"
-grep -q 'aic-firewall' "$log" && fail "aic shell ran aic-firewall without .devcontainer/firewall-enable"
+fw_baseline='^devcontainer <exec> <--workspace-folder> <\.> </usr/bin/sudo> <-n> </usr/local/bin/aic-firewall> <block-metadata>$'
+grep -q "$fw_baseline" <<<"$(head -n 1 "$log")" || fail "aic shell did not restore the baseline before starting"
+: > "$log"
+out=$(cd "$TMP/cleanup" && PATH="$fakebin:$PATH" AIC_TEST_LOG="$log" \
+  AIC_FAKE_FIREWALL_FAIL=1 AIC_REAL_DOCKER="$REAL_DOCKER" DOCKER_CONFIG="$REAL_DOCKER_CONFIG" \
+  AIC_HOME="$ROOT" "$ROOT/aic" run true 2>&1) || fail "a baseline warning blocked aic run"
+grep -q "$fw_baseline" <<<"$(head -n 1 "$log")" || fail "aic run did not restore the baseline before starting"
+grep -q 'warning: could not install the metadata block' <<<"$out" || fail "aic run hid the baseline warning"
 
 # devcontainer exec does not run postStartCommand. With the firewall-enable
 # marker, aic shell and aic run first wait for the start-time enable through
@@ -2951,6 +2996,20 @@ rm "$TMP/cleanup/.devcontainer/firewall-enable"
 
 new_project "$TMP/initialize"
 seed_home="$TMP/seed-home"; mkdir "$seed_home"
+# Each start checks volume.subpath support after validating the model, before
+# it touches a volume, starts a build or hands the project to Dev Containers.
+for command in up rebuild initialize; do
+  : > "$log"
+  rc=0
+  out=$(cd "$TMP/initialize" && PATH="$fakebin:$PATH" HOME="$seed_home" \
+    DOCKER_CONFIG="$REAL_DOCKER_CONFIG" AIC_REAL_DOCKER="$REAL_DOCKER" \
+    AIC_TEST_LOG="$log" AIC_FAKE_ENGINE_VERSIONS='25.0.5|1.44|1.44' \
+    AIC_HOME="$ROOT" "$ROOT/aic" "$command" </dev/null 2>&1) || rc=$?
+  [ "$rc" = 1 ] || fail "$command accepted Engine 25 (exit $rc): $out"
+  grep -Fq 'volume.subpath needs Engine 26+ and API 1.45+' <<<"$out" \
+    || fail "$command did not explain the volume.subpath requirement: $out"
+  [ ! -s "$log" ] || fail "$command touched Docker state after the version refusal: $(cat "$log")"
+done
 : > "$log"
 (cd "$TMP/initialize" && PATH="$fakebin:$PATH" HOME="$seed_home" \
   DOCKER_CONFIG="$REAL_DOCKER_CONFIG" AIC_REAL_DOCKER="$REAL_DOCKER" \
@@ -3169,6 +3228,8 @@ new_project "$TMP/root-env"
 root_env_name=$(managed_name "$TMP/root-env")
 printf 'APP_PORT=3000\nCOMPOSE_PROJECT_NAME="Root-Env-Value"\n' > "$TMP/root-env/.env"
 env_log="$TMP/devcontainer-env.log"
+pin_report="COMPOSE_PROJECT_NAME=$root_env_name
+AIC_PROJECT_NAME=$root_env_name"
 for command in up rebuild shell run; do
   case "$command" in
     run) args=(run true) ;;
@@ -3181,8 +3242,12 @@ for command in up rebuild shell run; do
     AIC_REAL_DOCKER="$REAL_DOCKER" DOCKER_CONFIG="$REAL_DOCKER_CONFIG" \
     AIC_HOME="$ROOT" "$ROOT/aic" "${args[@]}" >/dev/null 2>&1) \
     || fail "$command refused a project whose root .env sets COMPOSE_PROJECT_NAME"
-  [ "$(cat "$env_log")" = "COMPOSE_PROJECT_NAME=$root_env_name
-AIC_PROJECT_NAME=$root_env_name" ] \
+  # shell and run invoke devcontainer exec twice. Both the firewall helper
+  # and the requested command must receive only this project's name.
+  expected_report="$pin_report"
+  case "$command" in shell|run) expected_report="$pin_report
+$pin_report" ;; esac
+  [ "$(cat "$env_log")" = "$expected_report" ] \
     || fail "$command did not pin the managed Compose name for the Dev Containers CLI, or passed it a host value of .devcontainer/.env"
 done
 

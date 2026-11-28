@@ -33,7 +33,13 @@ Keep that split. The module reads only files under the project root and never ru
 
 Guarded by the missing/failing-validator case in `tests/test-aic-host-security.sh`.
 
-## Compose minimum version
+## Docker Engine and Compose minimum versions
+
+After the project gate, `up`, `rebuild`, and `initialize` check the daemon
+before they change Docker state. Managed credential mounts need Engine 26+
+and API 1.45+. The `docker-engine` check in `doctor` uses the same read-only
+version probe. Check the server API and the client API that Docker negotiated
+or pinned. Offline `init`, `sync`, and `validate` do not need this probe.
 
 The gate needs Compose 2.35+ for `config --no-env-resolution`. `AIC_MIN_COMPOSE_VERSION` holds this minimum, and `doctor` uses the same value.
 

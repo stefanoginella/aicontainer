@@ -21,6 +21,34 @@ resolve_devcontainer () {
   fi
 }
 
+# The managed credential mounts need VolumeOptions.Subpath (Engine 26, API
+# 1.45). Compose config can parse this field even on an older daemon. Check
+# the API the CLI actually uses, including DOCKER_API_VERSION, and the
+# server's maximum. Print the same result for doctor and the startup gate.
+check_docker_volume_subpath () {
+  local versions engine client_api server_api
+  if ! versions="$(docker version --format '{{.Server.Version}}|{{.Client.APIVersion}}|{{.Server.APIVersion}}' 2>/dev/null)"; then
+    echo "could not read Docker Engine and API versions — check the Docker context and any DOCKER_API_VERSION setting"
+    return 1
+  fi
+  IFS='|' read -r engine client_api server_api <<< "$versions"
+  engine="$(diagnostic_version "$engine")"
+  if [ -z "$engine" ] || ! [[ "$client_api" =~ ^[0-9]+\.[0-9]+$ && "$server_api" =~ ^[0-9]+\.[0-9]+$ ]]; then
+    echo "could not verify Docker Engine and API versions for volume.subpath with 'docker version'"
+    return 1
+  fi
+  if ! version_at_least "$engine" 26 || ! version_at_least "$server_api" 1.45 || ! version_at_least "$client_api" 1.45; then
+    echo "Docker Engine $engine (client API $client_api, server API $server_api) — volume.subpath needs Engine 26+ and API 1.45+. Upgrade Docker or unset a lower DOCKER_API_VERSION."
+    return 1
+  fi
+  echo "Docker Engine $engine (client API $client_api, server API $server_api) supports volume.subpath"
+}
+
+require_docker_volume_subpath () {
+  local message
+  message="$(check_docker_volume_subpath)" || die "$message"
+}
+
 # The Dev Containers CLI remaps the vscode user to the host UID/GID on native
 # Linux. Docker Desktop keeps the image's 1000:1000 identity. Sidecars that
 # write the same named volumes must use that identity too, otherwise auth and
@@ -231,17 +259,6 @@ status_relay_mode () {
     return 1
   fi
   printf '1\n'
-}
-
-# The 0/1 mode the project will actually run with. write_runtime_environment_file()
-# owns the file, so this is generated state, never repository input: a missing or
-# unreadable file means "not applied yet", which is exactly the disabled default.
-read_applied_status_relay () {
-  local file=".devcontainer/.env" value
-  if [ -f "$file" ] && [ ! -L "$file" ]; then
-    value="$(sed -n 's/^AIC_STATUS_RELAY=\(.*\)$/\1/p' "$file" | tail -n1)"
-  fi
-  if [ "${value:-0}" = 1 ]; then printf '1\n'; else printf '0\n'; fi
 }
 
 # .devcontainer/.env is generated host state: write_runtime_environment_file()

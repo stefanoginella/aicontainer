@@ -111,7 +111,7 @@ print_boundary_summary () {
   esac
 
   printf "\n  %sNetwork%s\n" "$b" "$rst"
-  printf "    %scloud metadata / link-local (169.254.0.0/16) blocked by default on every create%s\n" "$dim" "$rst"
+  printf "    %seach start applies the cloud metadata and link-local block%s\n" "$dim" "$rst"
   if [ "$declared" -eq 1 ]; then
     printf "    firewall declared by .devcontainer/firewall-enable: enabled on every container start\n"
   fi
@@ -202,25 +202,7 @@ cmd_status_run () {
     rw) docker_consent_matches rw && consent="present" || consent="missing"; docker_mode="read-write (consent: $consent)" ;;
     *) docker_mode="invalid — run aic sync --no-docker" ;;
   esac
-  if relay_mode="$(status_relay_mode 2>/dev/null)"; then
-    relay_raw="$relay_mode"
-    # The marker is host consent; the generated .env is what this project runs
-    # with. Report both, so the line never claims a relay that only starts
-    # after the next rebuild (which rewrites .env and recreates the container).
-    relay_applied="$(read_applied_status_relay)"
-    if [ "$relay_mode" != "$relay_applied" ]; then
-      [ "$relay_mode" = 1 ] \
-        && relay_mode="enabled on host; pending aic rebuild" \
-        || relay_mode="disabled on host; pending aic rebuild"
-    elif [ "$relay_mode" = 1 ]; then
-      relay_mode="enabled (host.docker.internal:8787)"
-    else
-      relay_mode="disabled"
-    fi
-  else
-    relay_raw=invalid
-    relay_mode="invalid host marker"
-  fi
+  relay_raw="$(status_relay_mode 2>/dev/null)" || relay_raw=invalid
 
   cli_version="$(read_aic_version)"
   pinned="$(read_pinned_compose_version)"
@@ -249,6 +231,10 @@ cmd_status_run () {
     if [ -n "$cid" ]; then
       runtime_state="$(docker inspect --format '{{.State.Status}}' "$cid" 2>/dev/null)" || runtime_state="unknown"
       running_image="$(docker inspect --format '{{.Config.Image}}' "$cid" 2>/dev/null)" || running_image=""
+      # Only an exact 1 enables the hook. A legacy container with no variable
+      # gets the same disabled default as the hook. The fixed format emits
+      # only the result, never other values from the container environment.
+      relay_applied="$(docker inspect --format '{{ $mode := 0 }}{{range .Config.Env}}{{if eq . "AIC_STATUS_RELAY=1"}}{{ $mode = 1 }}{{end}}{{end}}{{ $mode }}' "$cid" 2>/dev/null)" || relay_applied=""
     else
       runtime_state="not created"
     fi
@@ -278,6 +264,17 @@ cmd_status_run () {
     status_json_fields
     return 0
   fi
+  case "$relay_raw:$relay_applied" in
+    1:1) relay_mode="enabled (host.docker.internal:8787)" ;;
+    0:0) relay_mode=disabled ;;
+    1:0) relay_mode="enabled on host; pending aic rebuild" ;;
+    0:1) relay_mode="disabled on host; pending aic rebuild" ;;
+    1:*) relay_mode="enabled on host; container setting unavailable" ;;
+    0:*) relay_mode="disabled on host; container setting unavailable" ;;
+    invalid:1) relay_mode="invalid host marker; enabled in container" ;;
+    invalid:0) relay_mode="invalid host marker; disabled in container" ;;
+    *) relay_mode="invalid host marker; container setting unavailable" ;;
+  esac
   printf 'aic status\n'
   printf '  project:  %s\n' "$project"
   printf '  mode:     %s; tools: %s; shell: %s\n' "$mode" "$tools" "$shell"

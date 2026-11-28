@@ -38,9 +38,12 @@ host gateway or to a managed service. The active policy then stays the same.
 
 ## Enable the allowlist on every start
 
-The firewall rules do not survive a container restart. To turn the firewall on
-for a project at every start, add an empty marker file on the host and commit
-it:
+Docker clears the container firewall rules on restart. aicontainer restores
+the metadata and link-local block on each start. If the runtime cannot
+install this baseline, aicontainer warns and continues.
+
+To require the full allowlist on every start, add an empty marker file on
+the host and commit it.
 
 ```bash
 touch .devcontainer/firewall-enable

@@ -718,7 +718,8 @@ class TemplateTests(unittest.TestCase):
         self.assertIn(
             '"postStartCommand": "if [ -e /workspace/.devcontainer/firewall-enable ] '
             '|| [ -L /workspace/.devcontainer/firewall-enable ]; '
-            'then /usr/bin/sudo -n /usr/local/bin/aic-firewall auto; fi",',
+            'then /usr/bin/sudo -n /usr/local/bin/aic-firewall auto; '
+            'else /usr/bin/sudo -n /usr/local/bin/aic-firewall block-metadata ||',
             text,
         )
 

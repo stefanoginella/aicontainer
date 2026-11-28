@@ -52,8 +52,9 @@ case "\${1:-} \${2:-}" in
   "context show") echo default; exit 0 ;;
   "context inspect") printf 'unix://%s\\n' "$AIC_FAKE_SOCKET"; exit 0 ;;
   "-H unix://"*) printf '%s\\n' 'Docker Desktop|docker-desktop|["name=seccomp,profile=builtin"]'; exit 0 ;;
-  "info "*) exit 0 ;;
-  "version --format") echo 29.0.0; exit 0 ;;
+  "info "*) [ "\${AIC_FAKE_OFFLINE:-}" != 1 ]; exit $? ;;
+  "version --format")
+    echo "\${AIC_FAKE_ENGINE_VERSIONS:-26.0.0|1.45|1.45}"; exit 0 ;;
   # AIC_FAKE_PS: ps lists this id, then another one after a pause, in a
   # second write. A reader that stops at the first line (\`| head -n1\`) makes
   # that write fail, and pipefail then loses the id.
@@ -62,8 +63,11 @@ case "\${1:-} \${2:-}" in
     printf '%s\\n' "$AIC_FAKE_PS"; sleep 0.3; printf 'c0ffee000002\\n' || exit 1; exit 0 ;;
   "inspect --format")
     case "$3" in
-      '{{.State.Status}}') echo running ;;
+      '{{.State.Status}}') echo "\${AIC_FAKE_STATE:-running}" ;;
       '{{.Config.Image}}') echo img:test ;;
+      '{{ $mode := 0 }}{{range .Config.Env}}{{if eq . "AIC_STATUS_RELAY=1"}}{{ $mode = 1 }}{{end}}{{end}}{{ $mode }}')
+        [ "\${AIC_FAKE_RELAY:-}" != unreadable ] || exit 1
+        echo "\${AIC_FAKE_RELAY:-0}" ;;
       '{{if .State.Health}}{{.State.Health.Status}}{{end}}') echo healthy ;;
       *) exit 1 ;;
     esac
@@ -216,6 +220,20 @@ test('doctor --json: ready, warnings, and blockers keep the exit status', () => 
   assert.ok(obj.checks.some(c => c.id === 'compose-version' && c.level === 'fail'));
 });
 
+test('doctor checks both endpoints for Engine volume.subpath support', () => {
+  for (const report of [
+    '25.0.5|1.44|1.44',       // Last Engine without subpath mounts.
+    '29.0.0|1.44|1.52',       // Old client, or a client pinned with DOCKER_API_VERSION.
+    '26.0.0|1.45|1.44',       // Daemon reports insufficient API support.
+    '26.0.0||1.45',           // The effective API version could not be verified.
+  ]) {
+    const { text, obj } = checkDoctor(project, { AIC_FAKE_ENGINE_VERSIONS: report }, 'blocked');
+    assert.equal(text.status, 1, report);
+    assert.ok(obj.checks.some(c => c.id === 'docker-engine' && c.level === 'fail'), report);
+    assert.ok(obj.checks.some(c => c.id === 'compose-subpath' && c.level === 'ok'), report);
+  }
+});
+
 test('doctor --json escapes a path with quotes, a backslash, a newline, and an ESC', () => {
   const root = path.join(scratch, 'we"ird\\ \nname \x1b[31m');
   fs.mkdirSync(path.join(root, 'sub'), { recursive: true });
@@ -259,7 +277,8 @@ test('status --json reports the same state as the text', () => {
   assert.equal(obj.docker, 'none');
   assert.equal(obj.docker_consent, null);
   assert.equal(obj.relay, 'disabled');
-  assert.equal(obj.relay_applied, 'disabled');
+  assert.equal(obj.relay_applied, null);
+  assert.match(line('relay'), /disabled on host; container setting unavailable/);
   assert.equal(obj.socket, socket);
   assert.equal(obj.runtime_kind, 'docker-desktop');
   assert.equal(obj.bind_source, '/var/run/docker.sock');
@@ -283,6 +302,43 @@ test('status finds the container when docker ps lists more than one', () => {
   assert.equal(obj.container, 'running');
   assert.equal(obj.container_image, 'img:test');
   assert.equal(obj.auth_bridge, 'healthy');
+  assert.equal(obj.relay_applied, 'disabled');
+  assert.match(text.stdout, /^  relay: +disabled$/m);
+});
+
+test('status compares the host marker to the created container across sync', () => {
+  const dir = newProject(path.join(scratch, 'relay-project'));
+  const home = path.join(scratch, 'relay-home');
+  const marker = path.join(home, '.config', 'aicontainer', 'status-relay');
+  fs.mkdirSync(path.dirname(marker), { recursive: true });
+  const env = { HOME: home, AIC_FAKE_PS: 'c0ffee000001', AIC_FAKE_RELAY: '1' };
+  fs.writeFileSync(marker, 'enabled\n');
+  let result = both(dir, 'status', env);
+  assert.match(result.text.stdout, /^  relay: +enabled \(host\.docker\.internal:8787\)$/m);
+  assert.equal(result.obj.relay_applied, 'enabled');
+
+  fs.unlinkSync(marker);
+  const sync = run(dir, ['sync'], env);
+  assert.equal(sync.status, 0, sync.stderr);
+  assert.match(fs.readFileSync(path.join(dir, '.devcontainer', '.env'), 'utf8'), /^AIC_STATUS_RELAY=0$/m);
+  result = both(dir, 'status', env);
+  assert.match(result.text.stdout, /disabled on host; pending aic rebuild/);
+  assert.equal(result.obj.relay, 'disabled');
+  assert.equal(result.obj.relay_applied, 'enabled');
+
+  fs.writeFileSync(marker, 'enabled\n');
+  result = both(dir, 'status', { ...env, AIC_FAKE_RELAY: '0', AIC_FAKE_STATE: 'exited' });
+  assert.equal(result.obj.container, 'exited');
+  assert.match(result.text.stdout, /enabled on host; pending aic rebuild/);
+  assert.equal(result.obj.relay_applied, 'disabled');
+  assert.equal(parse(run(dir, ['status', '--json'], { ...env, AIC_FAKE_RELAY: 'unreadable' }), 'status').relay_applied, null);
+  assert.equal(parse(run(dir, ['status', '--json'], { ...env, AIC_FAKE_OFFLINE: '1' }), 'status').relay_applied, null);
+
+  fs.writeFileSync(marker, 'invalid');
+  result = both(dir, 'status', env);
+  assert.equal(result.obj.relay, 'invalid');
+  assert.equal(result.obj.relay_applied, 'enabled');
+  assert.match(result.text.stdout, /invalid host marker; enabled in container/);
 });
 
 test('status --json outside a project fails with an error and the same exit status', () => {

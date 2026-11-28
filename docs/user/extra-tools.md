@@ -128,12 +128,35 @@ for it. Each reviewed `aic up` or `aic rebuild` must then use
 
 ### Build mode
 
-If you ran `aic init --build`, do these steps instead:
+If you ran `aic init --build`, the managed `aic-seed-sanitizer` service
+builds the full base image from `.devcontainer/Dockerfile`. Use the local
+Docker builder for both builds so they share the same image store.
 
-- Use `FROM aicontainer-base:latest`.
-- Put only `build.dockerfile: Dockerfile.project` in the override.
+1. Start `.devcontainer/Dockerfile.project` with `FROM aicontainer-base`.
+   Add your installation steps and finish with `USER vscode`.
+2. Put this mapping in `.devcontainer/docker-compose.override.yml`. It
+   gives that `FROM` instruction the base image from the current checkout.
 
-The same explicit trust step applies.
+   ```yaml
+   services:
+     devcontainer:
+       build:
+         dockerfile: Dockerfile.project
+         additional_contexts:
+           aicontainer-base: docker-image://${AIC_PROJECT_NAME:?run aic sync}-aic-seed-sanitizer
+   ```
+
+3. Run `aic sync`, review the configuration, and run `aic trust`.
+4. From the project root, build the base and then the project image:
+
+   ```bash
+   (cd .devcontainer && docker compose -f docker-compose.yml build aic-seed-sanitizer)
+   aic rebuild
+   ```
+
+Repeat step 4 in each checkout and after `aic sync` updates the managed
+Dockerfile or its inputs. If only `Dockerfile.project` changes, review the
+change, run `aic trust`, then run `aic rebuild`.
 
 ## Recipe: Playwright (browser tests, automation, MCP)
 
@@ -191,6 +214,8 @@ Then:
   the browser goes to the public internet with the firewall on.
 - **Playwright [MCP](https://github.com/microsoft/playwright-mcp)**
   (`@playwright/mcp`) uses the same Chromium in the image. Add it to
-  `mcpServers`. aic seeds it from your host config like all other MCP servers.
+  `mcpServers` with `npx -y @playwright/mcp`. If you use server arguments,
+  follow [MCP servers](multi-project.md#mcp-servers) to configure it in the
+  sandbox.
   Thus one recipe is sufficient for `playwright test` and for browsing through
   MCP.

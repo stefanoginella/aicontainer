@@ -119,4 +119,7 @@ The exception must also stay strengthen-only in the other direction. `host.docke
 
 > **Warning:** Do not let `enable` abort and leave the project with no allowlist. Observability must not remove policy.
 
-For the same reason, `aic status` reports the marker together with the applied `.env` value. A diagnostic that reports an unapplied relay as active is a wrong diagnostic.
+`aic status` inspects the project container to read its creation-time
+`AIC_STATUS_RELAY` setting. The Docker output format emits only the hook's
+enable bit. The host marker can differ from this bit until the container
+is recreated, even after `aic sync` updates the generated `.env`.

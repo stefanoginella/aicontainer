@@ -15,8 +15,9 @@ repository is a security boundary. The threat model is
   then dispatches the command.
 - `lib/aic/` — the bash modules of the CLI, one file for each concern. They
   only define functions and constants.
-- `lib/` — host-side Node modules that `aic` runs. Only `node:` built-ins.
-  `validate.mjs` is the structural validator; `validate-cli.mjs` runs it.
+- `lib/` — host-side Node modules use only `node:` built-ins.
+  `validate-cli.mjs` runs the structural validator in `validate.mjs`.
+  `aic signing` sends `signing-key.py` to Python inside the container.
 - `template/` — copied into every user project's `.devcontainer/` by
   `aic init` / `aic sync`. The source of truth for what lands in user repos.
 - `tests/` — host CLI and privileged-helper regression tests.

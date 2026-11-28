@@ -40,16 +40,21 @@ is necessary because it holds the raw host socket.
 
 ## Always-on metadata block
 
-`block_metadata()` runs on every create. It adds unconditional drops that are
-never flushed for these ranges:
+Docker replaces the container network namespace on restart. The Compose start
+command restores these rules on every start. The helper adds unconditional
+drops for these ranges and keeps existing rules:
 
 - `169.254.0.0/16`
 - `100.100.100.200/32`
 - `fe80::/10`
 - `fd00:ec2::254`
 
-The metadata block is independent of the opt-in full allowlist. It only
-makes the policy stronger.
+With no marker, the start command runs `aic-firewall block-metadata`.
+Post-create, post-start and the shell and run commands also call the helper.
+Its lock makes each caller wait for a concurrent rule installation. A
+runtime that cannot install the baseline gives a warning and continues.
+With the marker, the full allowlist installs the same baseline and a failure
+stops startup.
 
 The full `enable` path works in this sequence:
 
@@ -84,10 +89,9 @@ survive a restart, so the marker acts on every start, in three places:
    fails, `main()` skips `refresh_ai_tools` and `run_project_hook`.
 3. `postStartCommand` runs `auto` again when the marker exists, and `waitFor`
    is `postStartCommand`. Thus `devcontainer up` returns, and VS Code opens a
-   terminal, only after step 1. Without the marker it runs nothing, so an
-   older build-mode image without `auto` still starts.
+   terminal, only after step 1.
 4. `aic shell` and `aic run` use `devcontainer exec`, which skips
-   `postStartCommand`. `ensure_declared_firewall()` in `lifecycle.sh` runs
+   `postStartCommand`. `ensure_session_firewall()` in `lifecycle.sh` runs
    `auto` first and stops the command when it fails.
 
 `auto` takes the lock (a `flock`, which the kernel releases when the holder

@@ -155,6 +155,12 @@ jobs:
             "env": { "AIC_SMOKE_HOST_SECRET": "must-not-cross" }
           }
           JSON
+          mkdir -p "$HOME/.codex"
+          cat > "$HOME/.codex/config.toml" <<'TOML'
+          [mcp_servers.aicArgvFixture]
+          command = "npx"
+          args = ["-y", "@example/aic-smoke", "--api-key", "AIC_SMOKE_ARG_SENTINEL"]
+          TOML
           cd /tmp/proj && git init -q
           AIC_HOME="$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/aic" init --build --force
       - name: Bring up the devcontainer (project code needs exact trust first)
@@ -195,6 +201,13 @@ jobs:
           sys.stdout.write(buf.decode(errors="replace"))
           sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
           ' "$GITHUB_WORKSPACE/aic" trust
+          # The daemon can be current while a host API pin disables subpaths.
+          # Exercise the managed initializer with the already trusted project.
+          rc=0
+          out=$(DOCKER_API_VERSION=1.44 "$GITHUB_WORKSPACE/aic" initialize </dev/null 2>&1) || rc=$?
+          [ "$rc" = 1 ] || { echo "FAIL: startup accepted an unsupported Docker API"; exit 1; }
+          grep -Eq 'volume.subpath needs Engine|could not read Docker Engine and API versions' <<<"$out" \
+            || { echo "FAIL: the Docker API guard did not explain the refusal"; echo "$out"; exit 1; }
           devcontainer up --workspace-folder .
       - name: Smoke test - the running stack has the path-unique name of the generated .env
         working-directory: /tmp/proj
@@ -358,12 +371,12 @@ jobs:
             cmd=$(python3 -c "import json;print(json.load(open(\"$HOME/.claude/settings.json\")).get(\"statusLine\",{}).get(\"command\",\"\"))")
             [ "$cmd" = "/usr/local/bin/aic-statusline" ] \
               || { echo "FAIL: settings.json statusLine command is \"$cmd\""; exit 1; }
-            # The host settings.json staged above carries a statusLine command
-            # and an env secret; the sanitizer must have dropped both while still
-            # seeding the allowlisted preference.
-            if grep -qE "aic-smoke-host\\.mjs|AIC_SMOKE_HOST_SECRET" "$HOME/.claude/settings.json"; then
-              echo "FAIL: a host statusLine command / env secret crossed the sanitizer"; exit 1
-            fi
+            for file in /host-seed/claude.json "$HOME/.claude/settings.json" /host-seed/codex.json "$HOME/.codex/config.toml"; do
+              test -r "$file"
+              if grep -qE "aic-smoke-host\\.mjs|AIC_SMOKE_HOST_SECRET|aicArgvFixture|AIC_SMOKE_ARG_SENTINEL" "$file"; then
+                echo "FAIL: a host command or credential crossed the sanitizer in $file"; exit 1
+              fi
+            done
             grep -q "\"model\"" "$HOME/.claude/settings.json" \
               || { echo "FAIL: allowlisted host preference was not seeded"; exit 1; }
             out=$(/usr/local/bin/aic-statusline </dev/null)
@@ -453,16 +466,17 @@ jobs:
       - name: Smoke test - cloud metadata / link-local egress is blocked
         working-directory: /tmp/proj
         run: |
-          # post-create runs `sudo aic-firewall block-metadata` on every create,
-          # dropping IPv4/IPv6 link-local plus the Alibaba and AWS IMDSv6
-          # endpoints independently of the opt-in allowlist. Re-run it
-          # (idempotent) and inspect the scoped `aic-firewall status` output.
-          # block-metadata is strengthen-only, so like `enable` it can't widen
-          # policy. It fails when IPv6 is configured but cannot be filtered;
-          # only hosts without configured IPv6 legitimately omit IPv6 rules.
-          devcontainer exec --workspace-folder . bash -lc '
+          # Inspect the rules as installed by startup, also after a plain
+          # Docker restart of this default project. Only the last check
+          # re-applies the helper, to verify idempotence.
+          set -euo pipefail
+          cid=$(docker ps -q --filter "label=devcontainer.local_folder=$PWD" \
+            --filter label=com.docker.compose.service=devcontainer)
+          test -n "$cid"
+          test ! -e .devcontainer/firewall-enable
+          check_metadata() {
+            docker exec --user vscode "$cid" bash -c '
             set -e
-            sudo -n /usr/local/bin/aic-firewall block-metadata
             st=$(sudo -n /usr/local/bin/aic-firewall status)
             echo "$st"
 
@@ -498,7 +512,17 @@ jobs:
             else
               echo "OK: IPv4 metadata/link-local egress is dropped; IPv6 is not configured"
             fi
-          '
+            '
+          }
+          check_metadata
+          docker restart "$cid" >/dev/null
+          for _ in $(seq 1 30); do
+            if check_metadata >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          check_metadata
+          docker exec --user vscode "$cid" sudo -n /usr/local/bin/aic-firewall block-metadata
+          check_metadata
       - name: Smoke test - allowlist enable cuts a connection opened before it
         working-directory: /tmp/proj
         run: |
@@ -815,6 +839,17 @@ jobs:
             printf "%s\n" "$payload" | /usr/bin/python3 -I /etc/aic/hooks/agent-status.py claude
             echo "OK: metadata relay is root-managed, wired, opt-in, and fail-open"
           '
+          marker="$HOME/.config/aicontainer/status-relay"
+          test ! -e "$marker"
+          test ! -L "$marker"
+          trap 'rm -f "$marker"' EXIT
+          printf 'enabled\n' > "$marker"
+          "$GITHUB_WORKSPACE/aic" sync >/dev/null
+          "$GITHUB_WORKSPACE/aic" status --json | jq -e \
+            '.relay == "enabled" and .relay_applied == "disabled"' >/dev/null
+          rm "$marker"
+          trap - EXIT
+          "$GITHUB_WORKSPACE/aic" sync >/dev/null
 
       - name: Smoke test - OpenCode guardrail blocks a .env read
         working-directory: /tmp/proj
@@ -1500,6 +1535,37 @@ jobs:
           fi
           echo "OK: auth-sync is networkless, read-only, capability-free, healthy, and credential-only"
 
+      - name: Smoke test - a stopped credential bridge honors logout when it returns
+        working-directory: /tmp/proj
+        run: |
+          set -euo pipefail
+          bridge_id() {
+            local project
+            project=$(sed -n 's/^AIC_PROJECT_NAME=//p' "$1/.devcontainer/.env")
+            docker ps -q --filter "label=com.docker.compose.project=$project" \
+              --filter label=com.docker.compose.service=aic-auth-sync
+          }
+          bridge_a=$(bridge_id /tmp/proj)
+          bridge_b=$(bridge_id /tmp/proj-b)
+          local_copy=/project-sessions/tool-homes/codex/auth.json
+          global_copy=/auth-global/codex/auth.json
+          docker exec "$bridge_b" test -s "$local_copy"
+          docker stop "$bridge_b" >/dev/null
+          devcontainer exec --workspace-folder . rm /home/vscode/.codex/auth.json
+          for _ in $(seq 1 30); do
+            if docker exec "$bridge_a" test ! -e "$global_copy"; then break; fi
+            sleep 1
+          done
+          docker exec "$bridge_a" test ! -e "$global_copy"
+          docker start "$bridge_b" >/dev/null
+          for _ in $(seq 1 30); do
+            if docker exec "$bridge_b" test ! -e "$local_copy"; then break; fi
+            sleep 1
+          done
+          docker exec "$bridge_b" test ! -e "$local_copy"
+          docker exec "$bridge_a" test ! -e "$global_copy"
+          docker exec "$bridge_a" test ! -e "$local_copy"
+
       - name: Smoke test - missing git identity is flagged loudly at create time
         working-directory: /tmp/proj
         run: |
@@ -1529,16 +1595,20 @@ jobs:
         run: |
           # The host signing key is never forwarded, so signing here only works
           # via a sandbox-only key in aic-auth-global that post-create wires into
-          # /etc/aic/user-config/gitconfig on (re)create. Stage a key the way `aic signing
-          # auto` does, give the mounted host gitconfig a committer identity (so
-          # post-create writes allowed_signers and verification can pass),
-          # recreate, then assert signing is wired and a commit verifies.
-          devcontainer exec --workspace-folder . bash -lc '
-            set -euo pipefail
-            dir="$HOME/.config/aic-auth/signing"; mkdir -p "$dir"
-            ssh-keygen -t ed25519 -N "" -C ci-signing -f "$dir/id_ed25519" >/dev/null
-            printf auto > "$dir/mode"
-          '
+          # /etc/aic/user-config/gitconfig on (re)create. An invalid import
+          # must leave the existing identity usable for the next signed commit.
+          set -euo pipefail
+          aic="$GITHUB_WORKSPACE/aic"
+          "$aic" signing auto
+          fingerprint() {
+            devcontainer exec --workspace-folder . ssh-keygen -lf /home/vscode/.config/aic-auth/signing/id_ed25519.pub
+          }
+          before=$(fingerprint)
+          rc=0
+          "$aic" signing byok </dev/null || rc=$?
+          [ "$rc" = 1 ] || { echo "FAIL: empty signing key import returned $rc"; exit 1; }
+          "$aic" signing auto
+          [ "$(fingerprint)" = "$before" ] || { echo "FAIL: failed import changed the signing identity"; exit 1; }
           git config --global user.email ci@example.com
           git config --global user.name  "CI Signer"
           devcontainer up --workspace-folder . --remove-existing-container
@@ -1637,16 +1707,21 @@ jobs:
           base="$(sed -n 's/^AIC_PROJECT_NAME=//p' /tmp/proj/.devcontainer/.env)-devcontainer"
           docker image inspect "$base" >/dev/null 2>&1 \
             || { echo "FAIL: the build-mode image has the wrong name (expected $base)"; exit 1; }
-          docker tag "$base" aicontainer-base:latest
           mkdir -p /tmp/proj-df
           git -C /tmp/proj-df init -q
           cd /tmp/proj-df
           AIC_HOME="$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/aic" init --build
-          printf '%s\n' 'FROM aicontainer-base:latest' 'USER root' \
+          printf '%s\n' 'FROM aicontainer-base' 'USER root' \
             'RUN echo aic-smoke-dockerfile-project > /etc/aic-smoke-dockerfile-project' 'USER vscode' \
             > .devcontainer/Dockerfile.project
-          printf '%s\n' 'services:' '  devcontainer:' '    build:' '      dockerfile: Dockerfile.project' \
-            > .devcontainer/docker-compose.override.yml
+          cat > .devcontainer/docker-compose.override.yml <<'YAML'
+          services:
+            devcontainer:
+              build:
+                dockerfile: Dockerfile.project
+                additional_contexts:
+                  aicontainer-base: docker-image://${AIC_PROJECT_NAME:?run aic sync}-aic-seed-sanitizer
+          YAML
           AIC_HOME="$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/aic" sync
           grep -Fq '"dockerComposeFile": ["docker-compose.yml", "docker-compose.override.yml", "docker-compose.prebuilt.yml"]' \
             .devcontainer/devcontainer.json \
@@ -1676,6 +1751,8 @@ jobs:
           sys.stdout.write(buf.decode(errors="replace"))
           sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
           ' "$GITHUB_WORKSPACE/aic" trust
+          # Build the checkout's managed base exactly as in the build-mode guide.
+          (cd .devcontainer && docker compose -f docker-compose.yml build aic-seed-sanitizer)
           out=$(devcontainer up --workspace-folder . 2>&1) \
             || { echo "$out"; echo "FAIL: a direct start of a trusted project build failed"; exit 1; }
           # Here-strings, not `echo "$out" | grep -q`: grep -q exits at the
@@ -1697,6 +1774,22 @@ jobs:
           marker=$(devcontainer exec --workspace-folder . cat /etc/aic-smoke-dockerfile-project) || marker=""
           [ "$marker" = aic-smoke-dockerfile-project ] \
             || { echo "FAIL: aic rebuild did not run the image built from Dockerfile.project"; exit 1; }
+          # A separate container can still hold the sessions volume after
+          # Compose removes the project. A successful cleanup must be retryable.
+          project_name=$(sed -n 's/^AIC_PROJECT_NAME=//p' .devcontainer/.env)
+          sessions="${project_name}_aic-sessions"
+          holder=$(docker create --network none --cap-drop ALL --mount "type=volume,src=$sessions,dst=/held,readonly" \
+            "${project_name}-devcontainer" /bin/true)
+          trap 'docker rm "$holder" >/dev/null 2>&1 || true' EXIT
+          rc=0
+          out=$(AIC_HOME="$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/aic" destroy --yes 2>&1) || rc=$?
+          if [ "$rc" != 1 ] || ! grep -Fq "project volume '$sessions' still exists" <<<"$out"; then
+            echo "FAIL: destroy did not report the retained sessions volume"; exit 1
+          fi
+          docker volume inspect "$sessions" >/dev/null
+          docker rm "$holder" >/dev/null
+          trap - EXIT
+          AIC_HOME="$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/aic" destroy --yes >/dev/null
           AIC_HOME="$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/aic" destroy --yes >/dev/null
           echo "OK: a project Dockerfile build starts through Dev Containers; aic builds the image, the CLI does not"
 

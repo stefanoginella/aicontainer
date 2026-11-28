@@ -231,6 +231,65 @@ class SyncFixture(unittest.TestCase):
 
 
 class AuthSyncTests(SyncFixture):
+    def test_offline_project_observes_logout_before_it_can_log_in_again(self) -> None:
+        shared = self.global_root / "codex" / "auth.json"
+        a = self.project_root / "tool-homes" / "codex" / "auth.json"
+        b_root = self.root / "project-b"
+        b = b_root / "tool-homes" / "codex" / "auth.json"
+        b.parent.mkdir(parents=True, mode=0o700)
+        a_states = self.states
+
+        # A pre-upgrade volume can have its only copy in a project. Startup
+        # must preserve that login when no bridge has recorded a logout.
+        self.write_json(a, {"fixture": "original"})
+        self.sync("Codex", "codex", "codex", "auth.json")
+        with mock.patch.object(AUTH_SYNC, "AUTH_SYNC_PROJECT", b_root):
+            self.states = {}
+            self.sync("Codex", "codex", "codex", "auth.json")
+        self.assertEqual(b.read_bytes(), shared.read_bytes())
+        self.states = a_states
+        a.unlink()
+        self.sync("Codex", "codex", "codex", "auth.json")
+        self.assertFalse(shared.exists())
+        self.assertTrue(b.exists())
+
+        with mock.patch.object(AUTH_SYNC, "AUTH_SYNC_PROJECT", b_root):
+            self.states = {}  # B restarts and has lost all in-memory history.
+            os.utime(b)  # An old login can have a recent modification time.
+            self.sync("Codex", "codex", "codex", "auth.json")
+            self.assertFalse(b.exists())
+            self.assertFalse(shared.exists())
+            self.write_json(b, {"fixture": "fresh"})
+            self.sync("Codex", "codex", "codex", "auth.json")
+        self.states = a_states
+        self.sync("Codex", "codex", "codex", "auth.json")
+        self.assertEqual(json.loads(a.read_bytes()), {"fixture": "fresh"})
+
+    def test_restart_completes_interrupted_logout(self) -> None:
+        shared = self.global_root / "codex" / "auth.json"
+        local = self.project_root / "tool-homes" / "codex" / "auth.json"
+        self.write_json(shared, {"fixture": "old"})
+        self.sync("Codex", "codex", "codex", "auth.json")
+        local.unlink()
+        with mock.patch.object(AUTH_SYNC, "_delete_credential", side_effect=OSError("interrupted")):
+            with self.assertRaises(OSError):
+                self.sync("Codex", "codex", "codex", "auth.json")
+        self.assertTrue(shared.exists())
+        self.states = {}
+        self.sync("Codex", "codex", "codex", "auth.json")
+        self.assertFalse(shared.exists())
+        self.assertFalse(local.exists())
+
+    def test_invalid_logout_record_blocks_reconciliation(self) -> None:
+        record = self.global_root / "codex" / ".aic-logout-auth.json"
+        record.write_bytes(b"invalid")
+        local = self.project_root / "tool-homes" / "codex" / "auth.json"
+        self.write_json(local, {"fixture": "untouched"})
+        with self.assertRaisesRegex(OSError, "invalid logout record"):
+            self.sync("Codex", "codex", "codex", "auth.json")
+        self.assertFalse((record.parent / "auth.json").exists())
+        self.assertEqual(json.loads(local.read_bytes()), {"fixture": "untouched"})
+
     def test_initial_reconciliation_is_newer_wins_in_both_directions(self) -> None:
         global_claude = self.global_root / "claude" / ".credentials.json"
         local_claude = (
@@ -475,6 +534,44 @@ class LoginEntrySyncTests(SyncFixture):
         npmrc.unlink()
         self.npm()
         self.assertFalse(global_npmrc.exists(), "an observed project logout must propagate")
+
+    def test_offline_npm_logout_keeps_settings_and_waits_for_the_first_read(self) -> None:
+        a = self.project_root / "tool-homes" / "npm" / "npmrc"
+        self.write(a, "//registry.example/:_authToken=temporary_login\n")
+        self.npm()
+        a_states = self.states
+        b = self.switch_project("project-b") / "npm" / "npmrc"
+        self.write(b, "fund=false\n")
+        self.npm()
+        self.assertIn("temporary_login", b.read_text())
+        with mock.patch.object(AUTH_SYNC, "AUTH_SYNC_PROJECT", self.project_root):
+            self.states = a_states
+            a.unlink()
+            self.npm()
+        # B restarts with a recently rewritten npmrc. Readiness waits for
+        # the settle period and for removal of the old login from that file.
+        ready = self.root / "ready"
+        pass_number = 0
+
+        def tick(_interval: float) -> None:
+            nonlocal pass_number
+            pass_number += 1
+            if pass_number == 1:
+                self.assertFalse(ready.exists())
+                os.utime(b, ns=(1_000_000_000, 1_000_000_000))
+            else:
+                self.assertTrue(ready.is_file())
+                self.assertEqual(b.read_text(), "fund=false\n")
+                raise StopIteration
+
+        with (
+            mock.patch.object(AUTH_SYNC, "AUTH_SYNC_SPECS", (AUTH_SYNC.AUTH_SYNC_SPECS[-1],)),
+            mock.patch.object(AUTH_SYNC, "AUTH_SYNC_READY", ready),
+            mock.patch.object(AUTH_SYNC, "AUTH_SYNC_SETTLE_NS", 2_000_000_000),
+            mock.patch.object(AUTH_SYNC.time, "sleep", tick),
+            self.assertRaises(StopIteration),
+        ):
+            AUTH_SYNC.auth_sync_main()
 
     def test_gh_shares_only_tokens_users_and_git_protocol(self) -> None:
         project_a = self.project_root / "tool-homes" / "gh"

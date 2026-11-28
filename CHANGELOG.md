@@ -13,6 +13,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: Docker Engine 26 and API 1.45 are the minimum for startup.**
+  Upgrade an older daemon and remove any lower `DOCKER_API_VERSION` pin.
+  The sandbox uses volume subpaths to isolate credentials. (host CLI)
+- **Breaking: the sanitizer skips host MCP servers with custom launch commands
+  or extra arguments.** These arguments can contain host credentials. Set up
+  the server inside the sandbox. See [MCP servers](docs/user/multi-project.md#mcp-servers).
+- **The image includes Node.js 26.13.1** and refreshed Ubuntu 24.04 base,
+  uv, and Powerlevel10k revisions.
+
+### Fixed
+
+- **A failed signing-key import preserves the shared key.** `aic signing auto`
+  reports an error for an unreadable private key. (host CLI)
+- **`aic destroy` reports incomplete cleanup.** A retained project volume
+  gives exit code 1. (host CLI)
+- **`aic status` reports the relay setting of the project container.**
+  Running `aic sync` alone no longer reports a relay change as applied. (host CLI)
+- **The local-build guide explains how to supply the base image** for a
+  project Dockerfile. (docs)
+
+### Security
+
+- **The default cloud metadata and link-local block runs on every container
+  start.** Restarting an existing container restores the baseline rules.
+- **A stopped project's credential bridge honors logout when it returns.**
+  Its old local login can no longer restore a credential that another
+  updated bridge removed.
+
 ## [0.14.3] - 2026-11-20
 
 ### Added

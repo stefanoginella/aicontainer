@@ -118,15 +118,13 @@ doctor_check_docker () {
 
 # Check that the daemon of context $1 answers, and its Engine version.
 doctor_check_docker_daemon () {
-  local context="$1" server_raw server_version
+  local context="$1" message
   if docker info >/dev/null 2>&1; then
     doctor_ok docker-daemon "Docker daemon reachable (context: $context)"
-    server_raw="$(docker version --format '{{.Server.Version}}' 2>/dev/null)" || server_raw=""
-    server_version="$(diagnostic_version "$server_raw")"
-    if [ -n "$server_version" ] && version_at_least "$server_version" 25.0.0; then
-      doctor_ok docker-engine "Docker Engine $server_version (volume subpath minimum 25)"
+    if message="$(check_docker_volume_subpath)"; then
+      doctor_ok docker-engine "$message"
     else
-      doctor_fail docker-engine "Docker Engine ${server_version:-unknown} lacks required volume subpath support — upgrade to 25+"
+      doctor_fail docker-engine "$message"
     fi
   else
     doctor_fail docker-daemon "Docker daemon is unreachable in context '$context' — start Docker or select a working context"

@@ -6,9 +6,11 @@ aicontainer.
 
 ## Prerequisites
 
-- Docker Engine 25+ with Compose 2.35+. Docker Engine 25+ gives volume-subpath
-  support. Validation uses `config --no-env-resolution`, so it needs Compose
-  2.35+. Use one of these runtimes with a local Unix socket:
+- Docker Engine 26+ with Compose 2.35+. The client and daemon must use Docker
+  API 1.45 or later to mount credential volume subpaths. If
+  `DOCKER_API_VERSION` selects an older API, unset it. Validation uses
+  `config --no-env-resolution`, so it needs Compose 2.35+. Use one of these
+  runtimes with a local Unix socket:
   - [Docker Desktop](https://docker.com/products/docker-desktop)
   - [OrbStack](https://orbstack.dev/)
   - [Colima](https://github.com/abiosoft/colima)

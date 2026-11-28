@@ -111,9 +111,9 @@ is deleted silently or `aic sync` breaks.
    - **Verify the install.** Run `command -v aic` and `aic --version` again.
      If the install failed or `aic` is still not on `PATH`, stop and show the
      error.
-4. **Is Docker running?** `docker info` must succeed (Docker Desktop,
-   OrbStack, Colima, …). You can continue without Docker, but Step 9 needs it.
-   Tell the user; do not stop.
+4. **Is Docker running?** Check the runtime with `aic doctor`. Step 9
+   requires Engine 26+ and Docker API 1.45+ for credential volume subpaths.
+   If the daemon is offline, tell the user and continue setup until Step 9.
 5. **Does the project have an aic setup already?** If
    `.devcontainer/devcontainer.json` exists and refers to aicontainer (the
    GHCR image or `AIC_TOOLS`), this is a *re-setup*: use **update mode**. Do
@@ -431,10 +431,10 @@ the removal:
   key is never forwarded.
 - **Host `~/.zshrc` and `~/.p10k.zsh`:** never forwarded automatically.
   Replacement: 6.3.
-- **MCP servers that point at host-only binaries:** aicontainer seeds them,
-  but they cannot start in Linux. MCP servers with a URL or from npm work.
-  Tell the user if they have such servers, so that a later startup error is
-  not a surprise.
+- **MCP servers with a custom launch command or extra arguments:** aicontainer
+  skips the server. If the project needs it, configure it inside the sandbox.
+  See [MCP servers](multi-project.md#mcp-servers) for the accepted forms and
+  the setup that survives a rebuild.
 
 ### 6.3 — The opt-in overlays: offer to set them up
 

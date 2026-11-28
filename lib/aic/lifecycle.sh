@@ -116,6 +116,7 @@ cmd_up () {
   # validation. Ordinary generated projects produce no prompt or extra output.
   scan_project_overrides warn
   validate_project_security gate "$allow_unsafe"
+  require_docker_volume_subpath
   migrate_legacy_session_volume strict
   stop_owned_legacy_stack
   local devcontainer; devcontainer="$(resolve_devcontainer)"
@@ -209,6 +210,7 @@ cmd_initialize () {
   # comes from `aic trust` or from the parent `aic up` (exact trust or the
   # one-run hash).
   validate_project_security gate 0 </dev/null
+  require_docker_volume_subpath
   prepare_host_seed_paths
   migrate_legacy_session_volume strict
   stop_owned_legacy_stack
@@ -234,6 +236,7 @@ cmd_rebuild () {
   write_runtime_environment_file
   scan_project_overrides warn
   validate_project_security gate "$allow_unsafe"
+  require_docker_volume_subpath
   migrate_legacy_session_volume strict
   stop_owned_legacy_stack
   # Warn *before* the pull below: `aic rebuild` re-pulls the *currently pinned*
@@ -273,16 +276,18 @@ cmd_rebuild () {
   fi
 }
 
-# With .devcontainer/firewall-enable, no agent session may start before the
-# firewall is on. `devcontainer exec` does not run postStartCommand, so after a
-# plain `docker start` the start-time `aic-firewall auto` can still resolve DNS.
-# `auto` waits for that run (or enables the firewall itself). A failure stops
-# the command, so the session never starts with open egress.
-ensure_declared_firewall () {
+# devcontainer exec skips postStartCommand. A session after a plain docker
+# start must wait for the start-time rules. Only the optional full allowlist
+# needs DNS and requires a successful enable on every runtime.
+ensure_session_firewall () {
   local devcontainer="$1"
-  [ -e .devcontainer/firewall-enable ] || [ -L .devcontainer/firewall-enable ] || return 0
-  "$devcontainer" exec --workspace-folder . /usr/bin/sudo -n /usr/local/bin/aic-firewall auto >/dev/null \
-    || die ".devcontainer/firewall-enable is set, but the firewall is not on in the container; run 'aic up' (or 'aic rebuild') and read 'docker logs' for the cause"
+  if [ -e .devcontainer/firewall-enable ] || [ -L .devcontainer/firewall-enable ]; then
+    "$devcontainer" exec --workspace-folder . /usr/bin/sudo -n /usr/local/bin/aic-firewall auto </dev/null >/dev/null \
+      || die ".devcontainer/firewall-enable is set, but the firewall is not on in the container; run 'aic up' (or 'aic rebuild') and read 'docker logs' for the cause"
+  else
+    "$devcontainer" exec --workspace-folder . /usr/bin/sudo -n /usr/local/bin/aic-firewall block-metadata </dev/null >/dev/null \
+      || err "warning: could not install the metadata block"
+  fi
 }
 
 cmd_shell () {
@@ -296,7 +301,7 @@ cmd_shell () {
   warn_compose_drift
   local devcontainer shell
   devcontainer="$(resolve_devcontainer)"
-  ensure_declared_firewall "$devcontainer"
+  ensure_session_firewall "$devcontainer"
   # Honor the per-project shell choice (AIC_SHELL in devcontainer.json).
   # Older projects without the field fall back to zsh — that's what they had
   # baked in pre-flag.
@@ -335,7 +340,7 @@ cmd_run () {
   write_runtime_environment_file
   validate_project_security gate 0
   local devcontainer; devcontainer="$(resolve_devcontainer)"
-  ensure_declared_firewall "$devcontainer"
+  ensure_session_firewall "$devcontainer"
   "$devcontainer" exec --workspace-folder . "$@"
 }
 
@@ -408,8 +413,23 @@ cmd_destroy () {
   stop_owned_legacy_stack
   trusted_template_compose -p "$project" -f "$template" down --volumes --remove-orphans \
     || die "docker compose down failed (exit $?)"
-  docker volume rm "$vol" 2>/dev/null || true
-  docker volume rm "$seed_vol" 2>/dev/null || true
+  # Compose can return success for a volume still in use. The explicit
+  # removals can also fail because Compose already removed the volume.
+  # Query the final state once, and compare exact Docker volume names.
+  local name listed retained=0
+  for name in "$vol" "$seed_vol"; do
+    docker volume rm "$name" >/dev/null 2>&1 || true
+  done
+  listed="$(docker volume ls --filter "name=${project}_" --format '{{.Name}}')" \
+    || die "could not verify removal of project volumes '$vol' and '$seed_vol'; check the Docker daemon and retry 'aic destroy'"
+  while IFS= read -r name; do
+    case "$name" in
+      "$vol"|"$seed_vol")
+        err "project volume '$name' still exists; check for containers using it with: docker ps -a --filter volume=$name"
+        retained=1 ;;
+    esac
+  done <<< "$listed"
+  [ "$retained" -eq 0 ] || die "project volume cleanup is incomplete; resolve the volume problem and retry 'aic destroy'"
   echo "aic: destroyed '$project' (container + per-project volumes removed)."
 }
 

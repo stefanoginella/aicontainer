@@ -133,6 +133,11 @@ Do not run these commands. They can change or go away in any release:
   after `--` in `aic up` gives 1.
 - When `devcontainer up` or `docker compose down` fails, `aic up`,
   `aic rebuild`, `aic down`, and `aic destroy` give 1.
+- `aic destroy` also gives 1 if it cannot remove the project volumes or
+  confirm their removal. An already absent volume counts as removed.
+- `aic signing byok` gives 1 for an invalid private key and keeps the
+  existing identity. `aic signing auto` gives 1 if the stored private key
+  cannot be read as a signing key.
 - `aic run` gives the exit code of the command in the container, and
   `aic shell` gives the exit code of the shell. There, 2 can come from the
   command.
@@ -170,6 +175,10 @@ these members:
 | `validate` | `findings` |
 | `version` | `version`, `latest`, `update_available` |
 
+`status.relay` reports the host marker. `status.relay_applied` reports
+the relay setting of the project container, or `null` when aic cannot
+determine it.
+
 An item in `checks` or `findings` has three members: `id`, `level`, and
 `message`. `level` is `ok`, `warn`, or `fail`.
 
@@ -180,7 +189,7 @@ An item in `checks` or `findings` has three members: `id`, `level`, and
 | `node` | Node.js 18 or later on the host |
 | `docker-cli` | The Docker CLI is installed |
 | `docker-daemon` | The daemon of the selected context answers |
-| `docker-engine` | Docker Engine 25 or later |
+| `docker-engine` | Docker Engine 26 or later with effective API version 1.45 or later |
 | `docker-socket` | The selected context uses a local Unix socket |
 | `docker-runtime` | The runtime (Docker Desktop, OrbStack, Colima, …) and the socket that the managed mounts use |
 | `compose-version` | Docker Compose 2.35 or later |

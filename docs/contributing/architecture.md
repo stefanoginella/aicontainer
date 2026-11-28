@@ -107,6 +107,9 @@ modules use only `node:` built-ins and have no dependencies.
     settings. See [Project-owned overrides](project-overrides.md).
 - `tests/test-aic-host-helpers.mjs` unit-tests the helper modules and
   `cli.mjs` without Docker.
+- `signing-key.py` updates the sandbox signing key. The CLI sends its code
+  to the system Python inside the running devcontainer. The host needs no
+  Python installation for this command.
 - `cli-spec.mjs` holds the one table of `aic` commands (`COMMANDS`). Each
   command has a description, its flags, its positional choices, and its
   dispatcher aliases. Internal commands (`check-drift`, `initialize`,

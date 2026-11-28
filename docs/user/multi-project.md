@@ -91,8 +91,11 @@ overwrites the file and never shares it.
   file has a single link, and the file size is bounded.
 - It copies the files atomically with mode `0600`.
 - It ignores unsafe or malformed paths.
-- Its initial reconciliation uses the newer file ("newer wins"). This
-  reconciliation completes before the devcontainer starts.
+- Its initial reconciliation uses the newer file. An outstanding logout
+  takes precedence. A project that was stopped during logout clears its
+  stale login when it starts. You can then log in again normally.
+- Rebuild each project that shares logins after you upgrade. Older bridges
+  cannot recognize a logout recorded by an updated bridge.
 - Signing and Semgrep use their own fixed global subpath mounts.
 - The root of the auth volume is never exposed.
 
@@ -193,7 +196,8 @@ relay. See [Agent status relay](status-relay.md).
 - **Claude:** permissions, hooks, and auth helpers.
 - **Codex:** approval, sandbox, and hooks.
 - **OpenCode:** permission, plugin, and inline provider secrets.
-- **All three tools:** literal MCP env/header credentials.
+- **All three tools:** literal MCP env/header credentials and unsupported MCP
+  launch commands. See [MCP servers](#mcp-servers).
 - **Git:** every key that runs code or holds a path (`include`, aliases,
   credential helpers, hooks paths, SSH commands, remotes, pagers/editors,
   signing-key paths).
@@ -203,13 +207,25 @@ fixed helper installs them one time as `root:root 0444`.
 
 ### MCP servers
 
-aicontainer seeds MCP metadata for all three tools.
+aicontainer seeds remote MCP settings and removes literal environment and
+header fields. Use a public endpoint URL. Authenticate inside the sandbox,
+or reference a credential that you set inside it.
 
-- Binaries that exist only on the host will not exist in Linux.
-- URL-based servers and npm-installed servers usually work.
-- aicontainer removes literal MCP env/header credentials on purpose. So
-  authenticate inside the sandbox, or reference an environment variable in the
-  container.
+For a local server, aicontainer accepts `npx PACKAGE`, `npx -y PACKAGE`, or
+`npx --yes PACKAGE`. The package can have an npm scope, a numeric version,
+or the `latest` tag. Other launch commands and additional arguments can carry
+host credentials. aicontainer skips the whole server entry in these cases.
+
+To use a skipped server, run its setup command inside `aic shell`. To repeat
+the setup on each create, add the credential-free command to the project
+post-create hook. For example, a Codex project can run
+`codex mcp add browser -- npx -y @playwright/mcp --headless` in the hook.
+Keep credentials out of the hook. Supply them inside the sandbox.
+See [Add project steps after create](customization.md#add-project-steps-after-create).
+
+If an earlier version copied a host API key into a project, rotate that key
+with its provider. Rebuilding refreshes the seed and leaves the old key valid
+at the provider.
 
 Claude, Codex, and OpenCode user config is per project. aicontainer reconciles
 it from the sanitized seed when it recreates the container. Root-managed
@@ -227,7 +243,7 @@ Each create does these steps:
 - It removes MCP servers, MCP approvals, and `env` from the Claude state file
   (`.claude.json`). Onboarding, workspace trust, and the other state stay.
 
-Your host MCP servers come back from the sanitized seed.
+The MCP servers accepted by the sanitizer come back on each create.
 
 Auto memory (`MEMORY.md`), skills, agents/commands, and plugins stay, because
 they are the working state of the project. Keep lasting instructions in the

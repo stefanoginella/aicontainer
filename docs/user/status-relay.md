@@ -44,9 +44,11 @@ A repository `.env` or a Compose override cannot silently enable the relay.
 It also cannot change the identity of the relay or send the events to a
 different address.
 
-`aic status` shows the host marker and the value that the project actually
-uses. So a marker that you wrote but did not apply yet shows as
-`pending aic rebuild`.
+`aic status` compares the host marker with the relay setting in the existing
+project container. If they differ, it shows `pending aic rebuild`. Docker
+sets this value when it creates the container. Running `aic sync` alone
+keeps the change pending. If the container is absent or Docker cannot
+inspect it, the report shows that the container setting is unavailable.
 
 ## Where the events go
 

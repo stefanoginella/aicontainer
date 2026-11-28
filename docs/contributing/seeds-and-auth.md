@@ -26,6 +26,14 @@ The sanitizer writes four root-owned, allowlisted JSON objects into the per-proj
 
 Sanitization recursively removes literal env, header, auth, key, token, secret, and password fields. Git uses a fixed list of safe keys and `/usr/bin/git --no-includes`.
 
+The sanitizer checks MCP launch commands before writing any tool seed.
+Claude and Codex use a command string and a separate argument list.
+OpenCode puts the command and its arguments in one list. Apply the same
+package-launch check to both forms. Drop the whole unsupported entry and
+keep its arguments out of diagnostics. The accepted forms and migration
+steps are in [MCP servers](../user/multi-project.md#mcp-servers).
+The host fixture is `tests/test-aic-seed-mcp.py`.
+
 ### Personal overlay files
 
 The personal overlay is the one exception to JSON sanitization. The files `rc.zsh`, `p10k.zsh`, and `statusline.{sh,mjs,js,py}` are **code**. The sanitizer copies them verbatim (bounded, root-owned `0444`) into the same sanitized volume. The sanitizer does not do these things to the overlay files:
@@ -196,7 +204,17 @@ Each synchronized file must obey these rules:
 
 Reads use no-follow and inode checks. Writes are atomic, with mode `0600`.
 
-The initial reconciliation is newer-wins. Its healthcheck gates the main container. After that, login, logout, and token-refresh changes go in both directions.
+The initial reconciliation uses the newer login unless the global directory
+holds a logout record. The healthcheck waits for initial reconciliation of
+all files. After that, login, logout, and token refresh go in both directions.
+
+Under the existing global lock, the bridge writes an empty record for that
+credential and syncs it to disk before it deletes the shared login. A
+restarted bridge finishes the deletion and clears any readable stale local
+login. A project can publish a fresh login after its bridge sees both the
+same logout record and an empty project login. It syncs the new global file
+to disk before it removes the record. With no record, an existing volume
+keeps the original bootstrap behavior.
 
 Do not add a glob, an unknown file name, or a config, prompt, plugin, or directory sync.
 
@@ -303,5 +321,9 @@ The host signing key is never forwarded. This is the no-`~/.ssh` and no-agent gu
 2. The signing config applies only on (re)create, never live. The root-managed destination is created once, and it cannot be replaced in that container. A mode change applies on the next `aic rebuild`. Do not add an unlock or update primitive.
 3. The mutating actions are unprivileged. They run through `devcontainer exec` as `vscode`, so the container must be up. There is no sudoers entry. The key is generated in the container, and this keeps the owner and `0600` correct across the Linux UID remap. `status` reads the volume on the host side, so it works at all times.
 4. `--register` writes to the GitHub account of the user (`gh api POST /user/ssh_signing_keys`). It is opt-in only. Never register a key automatically.
+5. The CLI runs `lib/signing-key.py` as the container user. It takes a lock on
+   the shared signing directory, validates the private key and stages the
+   public key before it publishes a replacement. The private key is
+   authoritative. `auto` derives the public key on each call.
 
-Guarded by the signing smoke. The smoke stages a key, recreates the container, and asserts two things: signing is wired, and `/etc/aic/user-config/gitconfig` is still `root 444`.
+Guarded by `tests/test-aic-signing.py` and the signing smoke. The smoke stages a key, recreates the container, and asserts two things: signing is wired, and `/etc/aic/user-config/gitconfig` is still `root 444`.

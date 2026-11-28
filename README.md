@@ -32,8 +32,8 @@ each incident.
   between projects. Transcripts, memory, and settings stay per project.
 - **Validated before start.** `aic` checks the managed files and the fully
   resolved Compose model before Docker starts anything.
-- **Network controls.** Cloud-metadata and link-local addresses are always
-  blocked. An outbound allowlist is available as an opt-in.
+- **Network controls.** Each start applies the cloud metadata and link-local
+  block. Projects can also [require an outbound allowlist](docs/user/network-allowlist.md).
 - **Shared guardrail hook.** One PreToolUse hook refuses obvious `.env` reads,
   `curl | sh`, and writes to the sandbox control files, in all three tools.
 
@@ -44,7 +44,7 @@ root-managed shell and config startup.
 
 ## Quick start
 
-You need Docker Engine 25+ with Compose 2.35+ (Docker Desktop, OrbStack,
+You need Docker Engine 26+ with Compose 2.35+ (Docker Desktop, OrbStack,
 Colima, Rancher Desktop, rootful Lima, or rootless Docker), Node.js 18+, and
 a Git checkout. See [Install](docs/user/install.md) for the details.
 

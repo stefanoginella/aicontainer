@@ -7,8 +7,8 @@
 # - The helper and the host validator know the same preset names.
 # - `auto` enables only when .devcontainer/firewall-enable exists, and it has
 #   no way to remove a rule.
-# - The managed start command runs `auto` on every start and stops the
-#   container when it fails; postStartCommand waits for it.
+# - The start command and postStartCommand apply the baseline on every start.
+#   When the marker exists, a failed allowlist stops the container.
 #
 # The parsers run on the host: this test sources the helper (its main() runs
 # only when it is executed) and replaces the iptables/DNS functions.
@@ -353,46 +353,60 @@ fi
 echo "OK: auto enables only on the marker, keeps an active generation, and the helper has no disable"
 
 # --- The start path ---------------------------------------------------------------
-start_block='    command:
-      - /bin/sh
-      - -c
-      - |
-        if [ -e /workspace/.devcontainer/firewall-enable ] || [ -L /workspace/.devcontainer/firewall-enable ]; then
-          /usr/bin/sudo -n /usr/local/bin/aic-firewall auto || {
-            echo "aic: .devcontainer/firewall-enable is set, but the firewall could not be enabled. The container stops." >&2
-            exit 1
-          }
-        fi
-        exec sleep infinity'
+# Exercise the actual lifecycle commands using a temporary workspace and a stub
+# firewall. Record 'idle' only when the Compose start command reaches its sleep.
+marker_dir="$TMP/start/workspace/.devcontainer"
+mkdir -p "$marker_dir"
+run_start_command() {
+  local cmd="$1" rc="$2"
+  cmd="${cmd//\/workspace/$TMP/start/workspace}"
+  cmd="${cmd//\/usr\/bin\/sudo -n \/usr\/local\/bin\/aic-firewall/stub_firewall}"
+  cmd="${cmd//exec sleep infinity/echo idle}"
+  STUB_RC="$rc" /bin/sh -c "stub_firewall() { echo \"\$1\"; return \"\$STUB_RC\"; }; $cmd"
+}
+check_start_command() {
+  local command="$1" name="$2" tail="$3" out
+  rm -f "$marker_dir/firewall-enable"
+  out=$(run_start_command "$command" 0) || fail "$name failed on the baseline"
+  [ "$out" = "block-metadata${tail}" ] || fail "$name missed the baseline: $out"
+  out=$(run_start_command "$command" 1 2>&1) || fail "$name stopped on an unsupported baseline"
+  [ "$out" = "block-metadata
+aic: warning: could not install the metadata block${tail}" ] || fail "$name hid the baseline warning: $out"
+
+  : > "$marker_dir/firewall-enable"
+  out=$(run_start_command "$command" 0) || fail "$name failed on a working declared firewall"
+  [ "$out" = "auto${tail}" ] || fail "$name missed the declared firewall: $out"
+  if out=$(run_start_command "$command" 1 2>/dev/null); then fail "$name hid a failed declared firewall"; fi
+  [ "$out" = "auto" ] || fail "$name continued startup after a failed declared firewall: $out"
+  rm -f "$marker_dir/firewall-enable"
+  ln -s "$TMP/missing" "$marker_dir/firewall-enable"
+  out=$(run_start_command "$command" 0) || fail "$name failed on a dangling marker"
+  [ "$out" = "auto${tail}" ] || fail "$name ignored a dangling marker: $out"
+}
 for template in docker-compose.pull.yml docker-compose.build.yml; do
-  grep -Fq -- "$start_block" "$ROOT/template/$template" \
-    || fail "template/$template does not run the fail-closed firewall start command"
+  start=$(awk '/^    command:$/ {started=1; next} started && /^        / {
+    sub(/^        /, ""); print; if ($0 == "exec sleep infinity") exit
+  }' "$ROOT/template/$template")
+  check_start_command "$start" "$template" $'\nidle'
   grep -Fq -- '- ../.devcontainer:/workspace/.devcontainer:ro' "$ROOT/template/$template" \
     || fail "template/$template does not mount the marker read-only"
 done
-grep -Fqx '  "postStartCommand": "if [ -e /workspace/.devcontainer/firewall-enable ] || [ -L /workspace/.devcontainer/firewall-enable ]; then /usr/bin/sudo -n /usr/local/bin/aic-firewall auto; fi",' \
-  "$ROOT/template/devcontainer.json" \
-  || fail "devcontainer.json does not wait for the declared firewall after each start"
-# The marker test keeps a project without the marker startable on an older
-# image (a build-mode project after aic sync, before aic rebuild).
 post_start=$(sed -n 's/^  "postStartCommand": "\(.*\)",$/\1/p' "$ROOT/template/devcontainer.json")
-marker_dir="$TMP/post-start/workspace/.devcontainer"
-mkdir -p "$marker_dir"
-fake_root="$TMP/post-start"
-run_post_start() {
-  # Run the real command text against a fake root; the helper is a stub that
-  # records the call and exits with $1.
-  local cmd="${post_start//\/workspace/$fake_root/workspace}"
-  cmd="${cmd//\/usr\/bin\/sudo -n \/usr\/local\/bin\/aic-firewall auto/stub_auto}"
-  STUB_RC="$1" /bin/sh -c "stub_auto() { echo called >> '$fake_root/calls'; return \$STUB_RC; }; $cmd"
-}
-: > "$fake_root/calls"
-run_post_start 2 || fail "postStartCommand failed without the marker"
-[ ! -s "$fake_root/calls" ] || fail "postStartCommand ran aic-firewall without the marker"
-: > "$marker_dir/firewall-enable"
-if run_post_start 1; then fail "postStartCommand hid a failed declared firewall"; fi
-run_post_start 0 || fail "postStartCommand failed with a working declared firewall"
-[ "$(grep -c called "$fake_root/calls")" = 2 ] || fail "postStartCommand did not run aic-firewall with the marker"
+check_start_command "$post_start" postStartCommand ""
 grep -Eq '^  "waitFor": "postStartCommand"$' "$ROOT/template/devcontainer.json" \
-  || fail "VS Code can open a terminal before the declared firewall is on"
-echo "OK: every start enables a declared firewall or stops the container"
+  || fail "VS Code can open a terminal before the firewall finishes"
+# A Dev Containers CLI that forwards stdin must leave piped bytes for the
+# requested command after the separate firewall exec.
+(
+  # shellcheck source=../lib/aic/lifecycle.sh
+  source "$ROOT/lib/aic/lifecycle.sh"
+  cd "$marker_dir/.."
+  consume_stdin() { cat >/dev/null; }
+  for mode in default declared; do
+    rm -f .devcontainer/firewall-enable
+    if [ "$mode" = declared ]; then touch .devcontainer/firewall-enable; fi
+    kept=$(printf 'payload\n' | { ensure_session_firewall consume_stdin; cat; })
+    [ "$kept" = payload ] || fail "the $mode session firewall consumed command input"
+  done
+) || exit 1
+echo "OK: every start applies metadata filtering and enforces any declared allowlist"

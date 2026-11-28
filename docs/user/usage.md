@@ -57,6 +57,10 @@ into `.devcontainer/`: the `Dockerfile`, `post-create.py` and its
   pass. aic refuses every other option, because it can weaken the sandbox.
 - `aic down` stops the container. It does not remove the volumes. To continue,
   run `aic up`.
+- `aic destroy` removes the container and checks that both managed project
+  volumes are gone. If a volume remains, the command names it and exits 1.
+  Check which containers use that volume, release it, and run `aic destroy`
+  again. The shared auth and shell history volumes stay in place.
 
 For the full list, run `aic help`.
 
@@ -130,7 +134,7 @@ Each one also has a JSON form for programs. See
 You can run `doctor` before `init`. It examines these items:
 
 - Node 18+
-- Docker Engine 25+ (it is necessary for volume subpaths)
+- Docker Engine 26+ and client and server API 1.45+ for volume subpaths
 - Compose 2.35+ (validation needs `config --no-env-resolution`; some distro
   `docker-compose-v2` packages are older)
 - the selected local Unix socket
@@ -227,7 +231,9 @@ Each command adds these members:
 
 In `status`, a value that aic cannot find is `null`. The Docker states are
 lower case. `not-created` and `unavailable` (Docker is not available) replace
-the text forms.
+the text forms. `relay_applied` is `enabled` or `disabled` for an inspected
+project container, including a stopped container. It is `null` when the
+container setting is unavailable. See [Agent status relay](status-relay.md).
 
 An item in `checks` or `findings` has three members: `id`, `level`, and
 `message`.
