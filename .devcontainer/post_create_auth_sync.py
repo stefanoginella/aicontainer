@@ -262,6 +262,22 @@ class _CredentialPair:
     local: _CredentialState  # this cycle's project copy, the npmrc merge base
 
     @property
+    def logout_file(self) -> str:
+        # This fixed name is private to the bridge's global tool subpath.
+        return f".aic-logout-{self.filename}"
+
+    def logout_id(self) -> str:
+        try:
+            info = os.stat(self.logout_file, dir_fd=self.global_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return ""
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+                info.st_uid != os.getuid() or info.st_size != 0):
+            raise OSError(f"invalid logout record for {self.tool} {self.filename}")
+        # Distinguish a later logout from the one this running bridge saw.
+        return f"{info.st_ino}:{info.st_ctime_ns}"
+
+    @property
     def repairs_project(self) -> bool:
         # gh and npm rewrite their files in place, and a project npmrc also
         # holds project settings: never replace a project file that is unsafe
@@ -287,6 +303,9 @@ class _CredentialPair:
         self._write(self.local_fd, payload, "global -> project")
 
     def clear_global(self) -> None:
+        # Make the decision durable first. After an interruption another
+        # bridge completes the deletion while holding the same global lock.
+        _atomic_write_credential(self.global_fd, self.logout_file, b"")
         _delete_credential(self.global_fd, self.filename, f"global {self.tool} {self.filename}")
         auth_sync_log(f"{self.tool} {self.filename}: synchronized project logout")
 
@@ -407,7 +426,28 @@ def _sync_credential_pair(
         key = (global_dir, filename)
         previous = states.get(key)
         pair = _CredentialPair(tool, filename, fmt, global_fd, local_fd, local_state)
-        if previous is None:
+        logout = pair.logout_id()
+        if (not logout and previous and previous[0][0] == "valid"
+                and global_state.kind == "absent"):
+            # Also record a deletion first observed on the shared side.
+            pair.clear_global()
+            logout = pair.logout_id()
+        if logout:
+            # Only a bridge that already observed this logout AND a clean
+            # project can publish a new login. Clear any old project copy on
+            # cold start, even if another tool touched its mtime.
+            if previous == (("logout", logout), ("absent", "")) and local_state.kind == "valid":
+                pair.to_global(local_state)
+                # Commit the new login last. While the record exists an
+                # interrupted login still counts as logged out.
+                os.unlink(pair.logout_file, dir_fd=global_fd)
+                os.fsync(global_fd)
+            else:
+                if global_state.kind != "absent":
+                    _delete_credential(global_fd, filename, global_label)
+                if local_state.kind == "valid":
+                    pair.clear_project()
+        elif previous is None:
             _initial_reconcile(global_state, local_state, pair)
         else:
             _poll_reconcile(global_state, local_state, previous, pair)
@@ -415,7 +455,9 @@ def _sync_credential_pair(
         # state we actually committed, not the stale pre-reconciliation view.
         global_state = _read_credential(global_fd, filename, global_label, fmt)
         local_state = _read_credential(local_fd, filename, local_label, fmt)
-        states[key] = (global_state.fingerprint, local_state.fingerprint)
+        logout = pair.logout_id()
+        global_fingerprint = ("logout", logout) if logout else global_state.fingerprint
+        states[key] = (global_fingerprint, local_state.fingerprint)
     finally:
         if lock_fd >= 0:
             try:
@@ -465,11 +507,15 @@ def auth_sync_main() -> int:
         try:
             for spec in AUTH_SYNC_SPECS:
                 _sync_credential_pair(*spec, states)
-            AUTH_SYNC_READY.touch(mode=0o600, exist_ok=True)
-            os.utime(AUTH_SYNC_READY, None)
-            if first_cycle:
-                auth_sync_log("initial credential reconciliation complete")
-                first_cycle = False
+            # A freshly written gh/npm file gets a later first reconciliation.
+            # A stopped project's stale login must be cleared before the main
+            # container can use it, including when the file is still settling.
+            if len(states) == len(AUTH_SYNC_SPECS):
+                AUTH_SYNC_READY.touch(mode=0o600, exist_ok=True)
+                os.utime(AUTH_SYNC_READY, None)
+                if first_cycle:
+                    auth_sync_log("initial credential reconciliation complete")
+                    first_cycle = False
             failures = 0
         except (OSError, RuntimeError) as error:
             failures += 1

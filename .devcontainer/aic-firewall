@@ -16,8 +16,8 @@
 # scoped-sudo entry covering this script cannot be abused by AI to weaken
 # the firewall — calling it can only re-apply or strengthen it.
 #
-# A third, always-on subcommand `block-metadata` (run by post-create.py on
-# every container create) drops IPv4 link-local plus the Alibaba metadata
+# On every container start, `block-metadata` or the declared allowlist
+# drops IPv4 link-local plus the Alibaba metadata
 # endpoint (169.254.0.0/16 and 100.100.100.200), and IPv6 link-local/AWS IMDSv6.
 # It is strengthen-only: the chains are never flushed and their jumps stay
 # ahead of every allow rule. Full enable uses double-buffered chains/ipsets, so

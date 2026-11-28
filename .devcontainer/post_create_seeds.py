@@ -7,6 +7,7 @@ docs/contributing/seeds-and-auth.md.
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import tomllib
@@ -25,12 +26,7 @@ from .post_create_overlays import MAX_PERSONAL_OVERLAY_BYTES, STATUSLINE_VARIANT
 # the opt-in verbatim overlay instead (see the STATUSLINE_* constants), which
 # installs the script root-owned and runs it through a fixed launcher.
 #
-# MCP fields ARE seeded (parallel to [mcp_servers.*] in Codex). MCPs that
-# reference host-only binaries fail to start in the container (harmless,
-# logged by Claude); URL-based and npm-installed ones work as usual. The
-# user already trusts their host MCPs by virtue of having them in
-# ~/.claude/settings.json — re-applying that trust inside the container
-# matches how Codex handles its mcp_servers tables.
+# The three tools' MCP tables also pass through _filter_mcp_servers().
 CLAUDE_ALLOWED_FIELDS = frozenset({
     "attribution",
     "enabledPlugins", "extraKnownMarketplaces",
@@ -50,9 +46,6 @@ CLAUDE_ALLOWED_FIELDS = frozenset({
 
 # Codex config.toml: top-level scalars and tables to keep. We force
 # approval_policy / sandbox_mode / [hooks] regardless of what the host has.
-# [mcp_servers.*] is preserved even though some entries may reference host
-# paths that don't exist in the container — codex logs the error and
-# continues; URL-based MCP servers (openaiDeveloperDocs etc.) still work.
 CODEX_ALLOWED_TOPLEVEL = frozenset({
     "model", "model_reasoning_effort", "personality",
     "model_provider", "disable_response_storage",
@@ -67,10 +60,7 @@ CODEX_ALLOWED_TABLES = frozenset({
 # guardrail) regardless, and never seed `$schema` (we write our own). `provider`
 # is seeded so custom providers (e.g. a DeepSeek endpoint) carry over — but any
 # inline API key under it is scrubbed (see _scrub_provider_secrets): credentials
-# are never forwarded; the user runs `opencode auth login` inside. MCP command
-# metadata is preserved in parallel with Claude/Codex, but inline env/header
-# maps are recursively stripped; non-secret environment-variable references
-# can still be represented by the tool's ordinary config syntax.
+# are never forwarded; the user runs `opencode auth login` inside.
 OPENCODE_ALLOWED_KEYS = frozenset({
     "provider", "model", "small_model",
     "mcp", "agent", "instructions",
@@ -93,6 +83,13 @@ INLINE_SECRET_FIELDS = frozenset({
     "apikey", "api_key", "token", "access_token", "bearer_token",
     "secret", "password", "authorization",
 })
+
+# One registry package, optionally scoped and tagged latest or pinned to a
+# numeric version. Paths, URLs, options and extra server arguments are opaque.
+NPM_MCP_PACKAGE = re.compile(
+    r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*"
+    r"(?:@(?:latest|[0-9]+(?:\.[0-9]+){0,2}))?", re.ASCII,
+)
 
 # Host git keys that are data/preferences rather than executable behavior or
 # paths. Deliberately absent: include/includeIf, credential.*, url.*, alias.*,
@@ -156,6 +153,47 @@ def _drop_keys_recursive(value: object, blocked: frozenset[str]) -> bool:
     return removed
 
 
+def _seedable_mcp_server(server: object, opencode: bool) -> bool:
+    """Keep remote settings and simple package launches with no server args."""
+    if not isinstance(server, dict):
+        return False
+    if "command" not in server and "args" not in server:
+        return True  # Remote settings and disabled-server overrides.
+    if "url" in server or server.get("type") not in (None, "local" if opencode else "stdio"):
+        return False
+    if opencode:
+        command = server.get("command")
+        if "args" in server or not isinstance(command, list) or command[:1] != ["npx"]:
+            return False
+        args = command[1:]
+    else:
+        args = server.get("args")
+        if server.get("command") != "npx" or not isinstance(args, list):
+            return False
+    if args[:1] in (["-y"], ["--yes"]):
+        args = args[1:]
+    return len(args) == 1 and isinstance(args[0], str) and bool(NPM_MCP_PACKAGE.fullmatch(args[0]))
+
+
+def _filter_mcp_servers(seeded: dict, key: str) -> None:
+    # Drop the entire entry: deleting individual arguments can run a different
+    # command. Never print the name, command or arguments in diagnostics.
+    if key not in seeded:
+        return
+    servers = seeded[key]
+    if not isinstance(servers, dict):
+        del seeded[key]
+        return
+    kept = {
+        name: server for name, server in servers.items()
+        if _seedable_mcp_server(server, opencode=key == "mcp")
+    }
+    if len(kept) != len(servers):
+        log(f"sanitizer: skipped host {key} entries with unsupported launch settings; "
+            "configure those servers inside the sandbox")
+    seeded[key] = kept
+
+
 def _read_json_object(path: Path, label: str) -> dict:
     if not path.is_file() or path.stat().st_size == 0:
         return {}
@@ -176,6 +214,7 @@ def _sanitize_claude_seed() -> dict:
     dropped = sorted(k for k in host if k not in CLAUDE_ALLOWED_FIELDS)
     if dropped:
         log(f"sanitizer: dropped Claude settings fields {dropped}")
+    _filter_mcp_servers(seeded, "mcpServers")
     if _drop_keys_recursive(seeded, INLINE_SECRET_FIELDS):
         log("sanitizer: dropped literal Claude config credentials")
     return seeded
@@ -210,6 +249,7 @@ def _sanitize_codex_seed() -> dict:
             dropped.append(key)
     if dropped:
         log(f"sanitizer: dropped Codex config entries {sorted(dropped)}")
+    _filter_mcp_servers(seeded, "mcp_servers")
     if _drop_keys_recursive(seeded, INLINE_SECRET_FIELDS):
         log("sanitizer: dropped literal Codex config credentials")
     return seeded
@@ -221,6 +261,7 @@ def _sanitize_opencode_seed() -> dict:
     dropped = sorted(k for k in host if k not in OPENCODE_ALLOWED_KEYS and k != "$schema")
     if dropped:
         log(f"sanitizer: dropped OpenCode config keys {dropped}")
+    _filter_mcp_servers(seeded, "mcp")
     if _drop_keys_recursive(seeded, INLINE_SECRET_FIELDS):
         log("sanitizer: dropped literal OpenCode config credentials")
     provider = seeded.get("provider")
