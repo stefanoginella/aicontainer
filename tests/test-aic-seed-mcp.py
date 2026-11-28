@@ -215,6 +215,54 @@ class OpenCodeProviderSeedTests(unittest.TestCase):
             with mock.patch.object(SEEDS, "RAW_HOST_SEED", raw), redirect_stderr(messages):
                 return SEEDS._sanitize_opencode_seed(), messages.getvalue()
 
+    def test_legacy_endpoints_are_checked_before_the_deselected_tools_seed_is_published(self):
+        marker = "fixture-private-legacy-endpoint"
+        safe_url = "http://[::1]:3100/api/v1/"
+        unsafe = "https://models.example.test/v1?credential=" + marker
+        valid = {"api": safe_url, "options": {"timeout": 500},
+                 "models": {"api": {"provider": {"api": safe_url}, "options": {"baseURL": safe_url},
+                                    "variants": {"baseURL": {"reasoningEffort": "high"}}}}}
+        for entry in (
+            {"api": unsafe}, {"options": {"baseURL": "https://models.example.test/" + marker}},
+            {"options": {"enterpriseUrl": "https://user:" + marker + "@models.example.test"}},
+            {"models": {"a": {"provider": {"api": unsafe}}}},
+            {"models": {"a": {"options": {"baseURL": "https://models.example.test/#" + marker}}}},
+            {"models": {"a": {"variants": {"small": {"baseURL": "{env:" + marker + "}"}}}}},
+            {"options": {"regionalServers": [{"address": unsafe}]}},
+        ):
+            with self.subTest(fields=list(entry)), tempfile.TemporaryDirectory() as directory:
+                raw = Path(directory)
+                output = raw / "output"
+                (raw / "opencode.json").write_text(json.dumps({
+                    "model": "openai/a", "provider": {"openai": entry, "working": valid},
+                }))
+                messages = io.StringIO()
+                with mock.patch.object(SEEDS, "RAW_HOST_SEED", raw), \
+                        mock.patch.object(SEEDS, "SANITIZED_HOST_SEED", output), \
+                        mock.patch.object(SEEDS.os, "geteuid", return_value=0), \
+                        mock.patch.dict(SEEDS.os.environ, {"AIC_TOOLS": "codex"}), redirect_stderr(messages):
+                    self.assertEqual(SEEDS.sanitize_seeds(), 0)
+                output.chmod(0o700)
+                published = (output / "opencode.json").read_text()
+                self.assertNotIn(marker, published + messages.getvalue())
+                self.assertEqual(json.loads(published), {
+                    "model": "openai/a", "provider": {"working": valid}, "disabled_providers": ["openai"],
+                })
+
+    def test_native_alias_wins_over_a_rejected_legacy_endpoint(self):
+        native = {"package": "aisdk:@ai-sdk/openai", "models": {"a": {}},
+                  "settings": {"baseURL": "https://models.example.test/v1"}}
+        legacy = {"azure-cognitive-services": {"options": {"baseURL": "https://example.test/opaque"}}}
+        seeded, _ = self.seed({"provider": legacy, "providers": {"azure": native}})
+        self.assertNotIn("disabled_providers", seeded)
+        self.assertNotIn("azure-cognitive-services", seeded.get("provider", {}))
+        self.assertEqual(seeded["provider"]["azure"], {
+            "npm": "@ai-sdk/openai", "models": {"a": {}},
+            "options": {"baseURL": "https://models.example.test/v1"},
+        })
+        seeded, _ = self.seed({"provider": legacy})
+        self.assertEqual(seeded["disabled_providers"], ["azure"])
+
     def test_native_providers_keep_explicit_route_and_models(self):
         url = "https://models.example.test/v1"
         marker = "fixture-private-provider-value"

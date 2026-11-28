@@ -101,7 +101,7 @@ is deleted silently or `aic sync` breaks.
    bind-mounts `$PWD` as `/workspace` in both cases.
 3. **Is the `aic` CLI installed?** Run `command -v aic`. If it is missing, do
    not stop. **Offer to install it**, because no other step works without it:
-   - **First check Node.js 18+** (`node --version`). The npm install and the
+   - **First check Node.js 20+** (`node --version`). The npm install and the
      bundled `@devcontainers/cli` need it. If Node.js is missing or too old,
      tell the user and stop the install.
    - **Offer the install and wait for a yes.** It is a global package install,
@@ -115,6 +115,8 @@ is deleted silently or `aic sync` breaks.
 4. **Is Docker running?** Check the runtime with `aic doctor`. Step 9
    requires Engine 26+ and Docker API 1.45+ for credential volume subpaths.
    If the daemon is offline, tell the user and continue setup until Step 9.
+   If `doctor` warns about native rootless Docker, explain the
+   [workspace permission limitation](install.md#prerequisites) before startup.
 5. **Does the project have an aic setup already?** If
    `.devcontainer/devcontainer.json` exists and refers to aicontainer (the
    GHCR image or `AIC_TOOLS`), this is a *re-setup*: use **update mode**. Do
@@ -698,8 +700,10 @@ depends on Step 9:
   `aic validate` still refuses the config, then `aic rebuild` (or `aic up`
   when there is no `Dockerfile.project`) to pull or build and start the
   stack, then `aic shell`, then `claude`, `codex`, or `opencode`.
-- **VS Code (in both cases):** install the Dev Containers extension, then run
-  **Dev Containers: Reopen in Container** from the command palette.
+- **VS Code:** explain [editor credential sharing](security.md#vs-code-credential-sharing)
+  before suggesting **Dev Containers: Reopen in Container**. If host
+  credentials must stay isolated, start a fresh container and use it only
+  through `aic shell` or `aic run`.
 - **If it applies, tell the user about:** `aic preflight` to show the trust
   boundary again; `aic signing` if they sign commits (aicontainer does not
   forward the host signing key); the firewall opt-in for stricter network

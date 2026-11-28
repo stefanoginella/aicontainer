@@ -317,6 +317,31 @@ test('a refusal outside a project exits 1, not 2', () => {
   }
 });
 
+test('init and sync require complete comma-separated tool names before writing', () => {
+  const project = path.join(scratch, 'tool-selection');
+  fs.mkdirSync(project);
+  const options = { cwd: project, env: { ...ENV, DOCKER_HOST: 'unix:///tmp/aic-cli-spec-unused.sock' } };
+  const git = run('git', ['init', '-q'], options);
+  assert.equal(git.status, 0, git.stderr);
+  const config = path.join(project, '.devcontainer', 'devcontainer.json');
+  const malformed = ['claude-code,codexopencode', 'codex,,opencode', ',codex', 'codex,', 'co dex'];
+  for (const list of malformed) {
+    const init = run(AIC, ['init', '--with', list, '--shell', 'bash'], options);
+    assert.equal(init.status, 2, list);
+    assert.equal(fs.existsSync(path.dirname(config)), false);
+  }
+
+  const init = run(AIC, ['init', '--with', ' opencode, codex ,opencode ', '--shell', 'bash'], options);
+  assert.equal(init.status, 0, init.stderr);
+  const original = fs.readFileSync(config, 'utf8');
+  assert.match(original, /"AIC_TOOLS":\s*"codex,opencode"/);
+  for (const list of malformed) {
+    const sync = run(AIC, ['sync', `--with=${list}`], options);
+    assert.equal(sync.status, 2, list);
+    assert.equal(fs.readFileSync(config, 'utf8'), original);
+  }
+});
+
 test('up and rebuild refuse every devcontainer up option that is not on the list, with exit 1', () => {
   const up = COMMANDS.find(c => c.name === 'up');
   const lifecycle = fs.readFileSync(path.join(REPO, 'lib', 'aic', 'lifecycle.sh'), 'utf8');

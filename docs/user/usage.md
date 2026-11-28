@@ -27,8 +27,8 @@ opencode           # runs with permissions set to allow (guardrail still on)
 
 The `.env` file holds the Docker socket to mount, the runtime UID/GID, the
 project identity, and the host-owned status-relay mode. `aic initialize`
-updates this host-only file automatically. Thus rootless Docker, Docker
-Desktop, Colima, and OrbStack need no flags that are special to aicontainer.
+updates this host-only file automatically. Docker Desktop, Colima, and
+OrbStack need no flags that are special to aicontainer.
 
 The socket to mount is the socket of the selected context. There is one
 exception: some daemons run in a VM that cannot mount that host path (Docker
@@ -135,7 +135,7 @@ Each one also has a JSON form for programs. See
 
 You can run `doctor` before `init`. It examines these items:
 
-- Node 18+
+- Node 20+
 - Docker Engine 26+ and client and server API 1.45+ for volume subpaths
 - Compose 2.35+ (validation needs `config --no-env-resolution`; some distro
   `docker-compose-v2` packages are older)
@@ -153,6 +153,7 @@ A warning gives exit code 0. A blocker gives an exit code that is not zero.
 Unix-socket contexts automatically. It reports these cases clearly:
 
 - remote TCP/SSH contexts
+- rootless Docker on Linux, where `vscode` cannot write an ordinary checkout
 - subdirectories below the Git root
 - checkouts in the worktree style
 
@@ -330,8 +331,9 @@ TTY, aic does not show the prompt and uses `zsh`.
 
 ## Use VS Code
 
-If you use VS Code, you do not need `aic up` and `aic shell` after aic makes
-the control files. The editor does both:
+Before attaching VS Code, review [VS Code credential settings](#vs-code-credential-settings).
+If you choose editor attachment, the editor can start the container and open
+its terminal:
 
 1. Install the **Dev Containers** extension
    `ms-vscode-remote.remote-containers`.
@@ -358,6 +360,28 @@ Step 2 is the boundary of the host control plane.
 
 > **Warning:** Do not directly reopen a devcontainer that an untrusted
 > repository supplies. First let aic replace it, then review it.
+
+### VS Code credential settings
+
+Before attaching, open **Preferences: Open User Settings (JSON)** in a
+local VS Code window. Dev Containers reads these machine settings on the
+host. Add the entries to your existing settings object.
+
+```json
+{
+  "dev.containers.copyGitConfig": false,
+  "dev.containers.gitCredentialHelperConfigLocation": "none"
+}
+```
+
+`copyGitConfig` controls future copies of the host Git configuration.
+Setting `gitCredentialHelperConfigLocation` to `none` stops the extension
+from installing its host HTTPS credential helper. These settings apply
+to future attachments. Git config files and helper entries from an
+earlier attachment can remain in the container.
+SSH-agent forwarding is separate. For host-credential isolation, use a
+fresh container exclusively with `aic shell` or `aic run`.
+See [VS Code credential sharing](security.md#vs-code-credential-sharing).
 
 ### `COMPOSE_PROJECT_NAME` in the root `.env`
 

@@ -297,6 +297,8 @@ validation_compose_config () {
   err="$(mktemp "${TMPDIR:-/tmp}/aic-compose-err.XXXXXX")"
   docker compose "$@" > "$out" 2> "$err" || rc=$?
   if [ "$rc" -ne 0 ]; then
+    # A failed resolution can leave partial stdout. It is not a model.
+    : > "$out"
     if grep -Eq 'unknown flag: --no-(env-resolution|interpolate)' "$err"; then
       grep -q '^COMPOSE' "$findings" || compose_flag_finding "$version" >> "$findings"
     else
@@ -361,6 +363,12 @@ validate_project_security () {
     hash=""
     managed="${managed}${managed:+
 }MANAGED could not compute the trust hash (is the aicontainer install complete?)"
+  fi
+  # up/preflight own this local (bash dynamic scope). Keep only the report
+  # rows before deleting the model. The report cannot affect the gate.
+  if [ "${3:-}" = report-mounts ] && [ -s "$final_json" ]; then
+    # shellcheck disable=SC2034 # read in the calling lifecycle command
+    configured_bind_mounts="$(aic_helper bind-mounts compose < "$final_json" 2>/dev/null)" || configured_bind_mounts=""
   fi
   rm -f "$base_json" "$expected_json" "$final_json" "$noenv_json" \
     "$raw_base_json" "$raw_final_json"

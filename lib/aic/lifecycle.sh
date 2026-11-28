@@ -103,7 +103,7 @@ build_devcontainer_image () {
 }
 
 cmd_up () {
-  local allow_unsafe=0
+  local allow_unsafe=0 configured_bind_mounts=""
   local -a passthrough=()
   # Parse first: a bad call exits 2 before aic reads or changes anything.
   up_parse_args up "$@"
@@ -115,7 +115,7 @@ cmd_up () {
   # Keep the readable raw warning, then enforce structural + resolved-Compose
   # validation. Ordinary generated projects produce no prompt or extra output.
   scan_project_overrides warn
-  validate_project_security gate "$allow_unsafe"
+  validate_project_security gate "$allow_unsafe" report-mounts
   require_docker_volume_subpath
   migrate_legacy_session_volume strict
   stop_owned_legacy_stack
@@ -130,18 +130,19 @@ cmd_up () {
   else
     without_runtime_environment "$devcontainer" up --workspace-folder . || die "devcontainer up failed (exit $?)"
   fi
-  print_boundary_summary up
+  print_boundary_summary up "$configured_bind_mounts"
   warn_compose_drift
 }
 
 cmd_preflight () {
+  local configured_bind_mounts=""
   require_no_args preflight "$@"
   require_in_project
   # Review-only: surface all findings without prompting, persisting trust, or
   # failing before the boundary summary. `aic validate` is the strict CI gate.
   check_devcontainer_project_name || true
-  validate_project_security warn 0 || true
-  print_boundary_summary preflight
+  validate_project_security warn 0 report-mounts || true
+  print_boundary_summary preflight "$configured_bind_mounts"
 }
 
 # Internal. Surface the Tier-1 drift warning from a non-aic entry point: the

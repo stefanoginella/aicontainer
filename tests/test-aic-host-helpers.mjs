@@ -45,6 +45,19 @@ function inDir(dir, fn) {
 const runCli = (args, options = {}) =>
   spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', ...options });
 
+test('bind-mounts displays mount paths safely and refuses incomplete records', () => {
+  const run = mounts => runCli(['bind-mounts', 'running'], { input: JSON.stringify(mounts) });
+  const bind = { Type: 'bind', Source: '/host/\u001b\n\u009b\u2028', Destination: '/target/\u202e', RW: false };
+  const display = run([bind]);
+  assert.equal(display.status, 0);
+  assert.equal(display.stdout, '      ro  "/host/\\u001b\\n\\u009b\\u2028" -> "/target/\\u202e"');
+  assert.equal(run([]).stdout, '      (none)');
+  for (const bad of [null, {}, [null], [{ ...bind, RW: undefined }], [{ ...bind, Source: null }]]) {
+    assert.notEqual(run(bad).status, 0);
+    assert.equal(run(bad).stdout, '');
+  }
+});
+
 test('base bump changes only the literal final image tag and preserves file bytes and mode', () => {
   const dir = newDir();
   const file = path.join(dir, 'Dockerfile.project');

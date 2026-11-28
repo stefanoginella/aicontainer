@@ -249,6 +249,10 @@ out=$(cd "$project" && PATH="$linuxbin:$fakebin:$PATH" AIC_FAKE_ENDPOINT="unix:/
   AIC_FAKE_INFO="Ubuntu 24.04.2 LTS|ci-runner|$rootful" "$ROOT/aic" doctor 2>&1 || true)
 grep -Fq "Docker runtime other: managed helpers will bind the selected local socket" <<<"$out" \
   || fail "doctor did not keep the host socket for a native Linux daemon: $out"
+out=$(cd "$project" && PATH="$linuxbin:$fakebin:$PATH" AIC_FAKE_ENDPOINT="unix://$socket" \
+  AIC_FAKE_INFO="Ubuntu 24.04.2 LTS|ci-runner|$rootless" "$ROOT/aic" doctor 2>&1 || true)
+grep -Fq "WARN  Rootless Docker maps the daemon user's files to container root. The vscode user cannot write an ordinary checkout." <<<"$out" \
+  || fail "doctor did not warn about rootless workspace permissions: $out"
 out=$(cd "$project" && PATH="$fakebin:$PATH" AIC_FAKE_ENDPOINT="unix://$socket" \
   AIC_FAKE_INFO="Docker Desktop|docker-desktop|$rootful" "$ROOT/aic" status 2>&1)
 grep -Fq "socket $socket (docker-desktop; mounts bind /var/run/docker.sock)" <<<"$out" \
@@ -365,7 +369,7 @@ doctor_rc=0
 out=$(cd "$project" && PATH="$(path_without node docker git devcontainer)" "$ROOT/aic" doctor 2>&1) \
   || doctor_rc=$?
 [ "$doctor_rc" -ne 0 ] || fail "doctor passed without node, docker, git, and devcontainer: $out"
-in_order "$out" 'FAIL  Node.js 18+ is required' 'FAIL  Docker CLI not found' \
+in_order "$out" 'FAIL  Node.js 20+ is required' 'FAIL  Docker CLI not found' \
   'FAIL  Dev Container CLI not found' 'FAIL  Git not found' 'blocker(s) found' \
   || fail "doctor did not report the missing tools: $out"
 

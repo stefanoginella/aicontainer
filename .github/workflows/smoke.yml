@@ -12,6 +12,49 @@ permissions:
   contents: read
 
 jobs:
+  rootless-workspace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
+        with:
+          rootless: true
+      - name: Check ordinary checkout permissions on native rootless Docker
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .SecurityOptions}}' | jq -e 'index("name=rootless") != null'
+          project=$(mktemp -d)
+          cd "$project"
+          git init -q
+          printf 'original\n' > tracked.txt
+          git add tracked.txt
+          chmod 0755 "$project"
+          chmod 0644 tracked.txt
+          "$GITHUB_WORKSPACE/aic" init --with codex --shell bash
+          rc=0
+          "$GITHUB_WORKSPACE/aic" doctor --json > "$RUNNER_TEMP/rootless-doctor.json" || rc=$?
+          [ "$rc" -le 1 ]
+          jq -e '.checks[] | select(.id == "docker-runtime" and .level == "warn")' \
+            "$RUNNER_TEMP/rootless-doctor.json"
+          # Use the generated bind and non-root UID without starting the other services.
+          source=$(docker compose --env-file .devcontainer/.env -f .devcontainer/docker-compose.yml config --format json \
+            | jq -er '.services.devcontainer.volumes[] | select(.target == "/workspace" and .type == "bind" and (.read_only != true)) | .source')
+          [ "$source" = "$project" ]
+          identity=$(sed -n 's/^AIC_RUNTIME_USER=//p' .devcontainer/.env)
+          [ "$identity" = "$(id -u):$(id -g)" ]
+          image=busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d
+          docker run --rm --network none --cap-drop ALL --read-only --user "$identity" \
+            --mount "type=bind,source=$source,target=/workspace" "$image" sh -ec '
+              test "$(id -u)" -ne 0
+              test "$(stat -c %u /workspace/tracked.txt)" = 0
+              test "$(cat /workspace/tracked.txt)" = original
+              if touch /workspace/created.txt; then exit 1; fi
+              if (echo changed >> /workspace/tracked.txt); then exit 1; fi
+            '
+          [ ! -e created.txt ] && [ "$(cat tracked.txt)" = original ]
+
   smoke:
     runs-on: ubuntu-latest
     # Do not set BUILDX_BAKE_ENTITLEMENTS_FS here. aic builds the devcontainer
@@ -172,6 +215,10 @@ jobs:
           cat > "$HOME/.config/opencode/opencode.json" <<'JSON'
           {
             "model": "aic-smoke-provider/coder",
+            "provider": {
+              "openai": {"options": {"baseURL": "https://fixture.example.test/v1?key=AIC_SMOKE_LEGACY_URL_SECRET"}},
+              "legacy-public": {"api": "https://fixture.example.test/v1"}
+            },
             "providers": {
               "aic-smoke-provider": {
                 "package": "@opencode/ai/providers/openai-compatible",
@@ -247,6 +294,21 @@ jobs:
           grep -Eq 'volume.subpath needs Engine|could not read Docker Engine and API versions' <<<"$out" \
             || { echo "FAIL: the Docker API guard did not explain the refusal"; echo "$out"; exit 1; }
           devcontainer up --workspace-folder .
+      - name: Smoke test - vscode can edit the checkout and create a file
+        working-directory: /tmp/proj
+        run: |
+          printf 'host\n' > host-file.txt
+          chmod 0644 host-file.txt
+          devcontainer exec --workspace-folder . sh -ec '
+            test "$(id -un)" = vscode
+            printf "edited\n" > host-file.txt
+            printf "created\n" > created-by-vscode.txt
+            test ! -w .devcontainer/devcontainer.json
+            test ! -w .git/config
+          '
+          grep -Fxq edited host-file.txt
+          grep -Fxq created created-by-vscode.txt
+          rm host-file.txt created-by-vscode.txt
       - name: Smoke test - the running stack has the path-unique name of the generated .env
         working-directory: /tmp/proj
         run: |
@@ -420,9 +482,11 @@ jobs:
               if grep -Eq "aicV2ExtraArg|AIC_SMOKE_V2_ARG_SENTINEL" "$file"; then
                 echo "FAIL: OpenCode V2 launcher with extra arguments crossed the sanitizer in $file"; exit 1
               fi
-              if grep -Eq "AIC_SMOKE_OAUTH_SENTINEL|AIC_SMOKE_OPENCODE_PROVIDER_SECRET" "$file"; then
+              if grep -Eq "AIC_SMOKE_OAUTH_SENTINEL|AIC_SMOKE_OPENCODE_PROVIDER_SECRET|AIC_SMOKE_LEGACY_URL_SECRET" "$file"; then
                 echo "FAIL: an OpenCode host credential crossed the sanitizer in $file"; exit 1
               fi
+              jq -e ".provider.openai == null and (.disabled_providers | index(\"openai\") != null)
+                and .provider[\"legacy-public\"].api == \"https://fixture.example.test/v1\"" "$file" >/dev/null
             done
             grep -q "\"model\"" "$HOME/.claude/settings.json" \
               || { echo "FAIL: allowlisted host preference was not seeded"; exit 1; }
@@ -504,6 +568,18 @@ jobs:
           cid=$(docker ps -q --filter "label=devcontainer.local_folder=$PWD" \
             --filter label=com.docker.compose.service=devcontainer)
           image=$(docker inspect --format '{{.Image}}' "$cid")
+          # The seed is mounted even if setup skips OpenCode. Exercise the
+          # real image with only the synthetic host input and a private output.
+          docker run --rm --network none --read-only --cap-drop ALL --user 0:0 \
+            --security-opt no-new-privileges --tmpfs /sanitized-host-seed \
+            --mount "type=bind,source=$HOME/.config/opencode/opencode.json,target=/raw-host-seed/opencode.json,readonly" \
+            -e AIC_TOOLS=codex --entrypoint /bin/sh "$image" -ec '
+              /usr/bin/python3 -I /opt/post-create.py sanitize-seeds
+              file=/sanitized-host-seed/opencode.json
+              jq -e ".provider.openai == null and (.disabled_providers | index(\"openai\") != null)
+                and .provider[\"legacy-public\"].api == \"https://fixture.example.test/v1\"" "$file" >/dev/null
+              if grep -q AIC_SMOKE_LEGACY_URL_SECRET "$file"; then exit 1; fi
+            '
           docker run --rm --network none --read-only --cap-drop ALL \
             --security-opt no-new-privileges --user vscode --tmpfs /tmp \
             --tmpfs /home/vscode/.local/bin:rw,exec,mode=1777 \
@@ -548,6 +624,10 @@ jobs:
           # original flags. Preflight must describe the proxy that is running.
           "$GITHUB_WORKSPACE/aic" sync --docker-read >/dev/null
           report=$("$GITHUB_WORKSPACE/aic" preflight)
+          grep -Fq 'Configured devcontainer bind mounts (host -> container):' <<<"$report"
+          grep -Fq 'rw  "/tmp/proj" -> "/workspace"' <<<"$report"
+          grep -Fq 'ro  "/tmp/proj/.git/config" -> "/workspace/.git/config"' <<<"$report"
+          grep -Eq 'Running devcontainer bind mounts (match the configuration|\(host -> container\))' <<<"$report"
           grep -Fq 'configured mode: ro' <<<"$report"
           grep -Fq 'running socket-proxy flags: none' <<<"$report"
           grep -Fq "pending 'aic rebuild'" <<<"$report"

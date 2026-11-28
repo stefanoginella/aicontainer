@@ -39,7 +39,7 @@ expected_project_name () {
   root="$(canonical_root)"
   base="$(expected_project_label)"
   hash="$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(process.argv[1]).digest("hex").slice(0,12))' "$root")" \
-    || die "Node.js 18+ is required to compute the project identity"
+    || die "Node.js 20+ is required to compute the project identity"
   printf 'aic-%s-%s\n' "$base" "$hash"
 }
 

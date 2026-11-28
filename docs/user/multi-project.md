@@ -278,8 +278,14 @@ settings needs no extra setup.
 
 ### OpenCode providers
 
-OpenCode 1 `provider` definitions carry over. The sanitizer removes provider
-keys that look like secrets, recursively.
+OpenCode 1 `provider` definitions can specify an endpoint in `api`,
+`options.baseURL`, a model override, or an adapter option. Each endpoint
+must use a [public API root](#codex-providers). If one fails this check,
+aic skips the whole definition and disables the provider ID to prevent
+fallback to a built-in endpoint. Configure that provider inside the
+sandbox and remove its ID from `disabled_providers`. Rotate any credential
+in a URL that an earlier version imported. The sanitizer also removes keys
+that look like secrets from accepted definitions.
 
 For OpenCode 2 `providers`, aic imports custom providers with a public API
 URL in `settings.baseURL` and explicit models. It supports the native
@@ -313,7 +319,7 @@ command. See [Personal Claude Code statusline](personal-config.md).
 
 ### Host paths that the agent does not see
 
-These host paths are not exposed to the agent:
+In a fresh CLI-only container, the default stack excludes these host paths:
 
 - the raw config files on this page
 - host tool history, transcripts, and credentials
@@ -322,6 +328,7 @@ These host paths are not exposed to the agent:
 - the SSH agent
 
 The container creates its own login state and project data in Docker volumes.
-Only one set of host files crosses verbatim: the files that you put in
+The sanitizer copies the personal overlay files that you put in
 `~/.config/aicontainer/` on purpose (`rc.zsh`, `p10k.zsh`, `statusline.*`).
-These files land root-owned and read-only.
+These files land root-owned and read-only. The editor can supply additional
+host data. See [VS Code credential sharing](security.md#vs-code-credential-sharing).

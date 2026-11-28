@@ -18,7 +18,8 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const AIC = path.join(REPO, 'aic');
-const VERSION = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version;
+const manifest = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'));
+const VERSION = manifest.version;
 const COMMANDS = ['doctor', 'status', 'validate', 'version'];
 
 // A short path: doctor checks a real Unix socket, and macOS limits socket
@@ -45,7 +46,10 @@ if [ "\${1:-}" = compose ]; then
         [ "\${AIC_FAKE_COMPOSE_FLAGS:-}" = reject ] && { echo "unknown flag: $arg" >&2; exit 1; } ;;
     esac
   done
-  case " $* " in *" config "*) printf '{"name":"aic-doctor","subpath":"child"}\\n'; exit 0 ;; esac
+  case " $* " in *" config "*)
+    if [ -n "\${AIC_FAKE_MOUNT_MODEL:-}" ]; then cat "$AIC_FAKE_MOUNT_MODEL"; exit 0; fi
+    printf '{"name":"aic-doctor","subpath":"child"}\\n'; exit 0 ;;
+  esac
   exit 1
 fi
 case "\${1:-} \${2:-}" in
@@ -60,12 +64,18 @@ case "\${1:-} \${2:-}" in
   # that write fail, and pipefail then loses the id.
   "ps "*)
     case " $* " in
+      *" label=com.docker.compose.service=devcontainer "*" label=devcontainer.local_folder="*)
+        [ "\${AIC_FAKE_OFFLINE:-}" != 1 ] || exit 1
+        printf '%s\\n' "\${AIC_FAKE_MOUNT_IDS:-}"; exit 0 ;;
       *" label=com.docker.compose.service=socket-proxy "*)
         [ "\${AIC_FAKE_OFFLINE:-}" != 1 ] || exit 1
         printf '%s\\n' "\${AIC_FAKE_PROXY_IDS:-}"; exit 0 ;;
     esac
     [ -n "\${AIC_FAKE_PS:-}" ] || exit 0
     printf '%s\\n' "$AIC_FAKE_PS"; sleep 0.3; printf 'c0ffee000002\\n' || exit 1; exit 0 ;;
+  "inspect --type")
+    [ "$3" = container ] && [ "$4" = --format ] && [ "$5" = '{{if eq .State.Status "running"}}{{json .Mounts}}{{else}}null{{end}}' ] || exit 1
+    printf '%s\\n' "\${AIC_FAKE_MOUNTS:-null}"; exit 0 ;;
   "inspect --format")
     case "$3" in
       *'tecnativa/docker-socket-proxy:'*'{{json .Config.Env}}'*)
@@ -228,6 +238,19 @@ test('doctor --json: ready, warnings, and blockers keep the exit status', () => 
   assert.ok(obj.checks.some(c => c.id === 'compose-version' && c.level === 'fail'));
 });
 
+test('doctor and npm require Node 20 for the bundled Dev Containers CLI', () => {
+  assert.equal(manifest.engines.node, '>=20');
+  const bin = fs.mkdtempSync(path.join(scratch, 'node-version-'));
+  fs.writeFileSync(path.join(bin, 'node'), '#!/bin/sh\n[ "$1" = --version ] || exit 1\nprintf "%s\\n" "$AIC_FAKE_NODE_VERSION"\n', { mode: 0o755 });
+  for (const [version, level] of [['v18.20.8', 'fail'], ['v19.9.0', 'fail'], ['v20.0.0', 'ok']]) {
+    const result = run(scratch, ['doctor', '--json'], {
+      PATH: bin + path.delimiter + ENV.PATH, AIC_FAKE_NODE_VERSION: version,
+    });
+    assert.equal(result.status, level === 'ok' ? 0 : 1, result.stdout);
+    assert.equal(parse(result, 'doctor').checks.find(c => c.id === 'node').level, level, version);
+  }
+});
+
 test('doctor checks both endpoints for Engine volume.subpath support', () => {
   for (const report of [
     '25.0.5|1.44|1.44',       // Last Engine without subpath mounts.
@@ -347,6 +370,40 @@ test('status compares the host marker to the created container across sync', () 
   assert.equal(result.obj.relay, 'invalid');
   assert.equal(result.obj.relay_applied, 'enabled');
   assert.match(result.text.stdout, /invalid host marker; enabled in container/);
+});
+
+test('preflight explains VS Code credential sharing and the CLI-only workflow', () => {
+  const res = run(project, ['preflight']);
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /VS Code attachment.*SSH agent.*host HTTPS Git credentials.*raw host Git config/);
+  assert.match(res.stdout, /fresh container.*'aic shell' or 'aic run'/);
+});
+
+test('preflight distinguishes configured bind mounts, running mounts and unavailable state', () => {
+  const dir = newProject(path.join(scratch, 'mount-project'));
+  const model = path.join(scratch, 'mount-model.json');
+  const source = '/outside/path with spaces';
+  const target = '/workspace/artifacts';
+  fs.writeFileSync(model, JSON.stringify({ services: { devcontainer: {
+    volumes: [{ type: 'bind', source, target }, { type: 'volume', source: 'hidden-volume-data', target: '/cache' }],
+    environment: { secret: 'hidden-environment-data' },
+  } } }));
+  const mount = { Type: 'bind', Source: source, Destination: target, RW: true };
+  const report = (extra = {}) => {
+    const res = run(dir, ['preflight'], { AIC_FAKE_MOUNT_MODEL: model,
+      AIC_FAKE_MOUNT_IDS: 'c0ffee000001', AIC_FAKE_MOUNTS: JSON.stringify([mount]), ...extra });
+    assert.equal(res.status, 0, res.stderr);
+    assert.doesNotMatch(res.stdout, /only writable host path|hidden-(volume|environment)-data/);
+    return res.stdout;
+  };
+  assert.match(report(), /Configured devcontainer bind mounts[^\n]*\n +rw  "\/outside\/path with spaces" -> "\/workspace\/artifacts"\n +Running devcontainer bind mounts match/);
+  assert.match(report({ AIC_FAKE_MOUNTS: JSON.stringify([{ ...mount, RW: false }]) }),
+    /Running devcontainer bind mounts \(host -> container\):\n +ro  "\/outside\/path with spaces"/);
+  assert.match(report({ AIC_FAKE_MOUNT_IDS: '' }), /No running devcontainer for this checkout/);
+  assert.match(report({ AIC_FAKE_MOUNT_IDS: 'one\ntwo' }), /Running devcontainer bind mounts: unknown/);
+  assert.match(report({ AIC_FAKE_MOUNTS: 'null' }), /Running devcontainer bind mounts: unknown/);
+  assert.match(report({ AIC_FAKE_OFFLINE: '1' }), /Running devcontainer bind mounts: unknown \(Docker unavailable\)/);
+  assert.match(report({ AIC_FAKE_MOUNT_MODEL: '' }), /unknown \(Compose model unavailable\)/);
 });
 
 test('preflight reports the running proxy settings after sync', () => {

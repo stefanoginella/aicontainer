@@ -19,15 +19,14 @@ each incident.
 
 ## Features
 
-- **Filesystem isolation.** The project directory is the only writable host
-  path. Your home, `~/.ssh`, and the SSH agent are not in the container.
+- **Filesystem isolation.** The default stack mounts the project read-write.
+  Your host home and `~/.ssh` stay outside the default mounts.
 - **No Docker object access by default.** A digest-pinned
   [socket proxy](https://github.com/Tecnativa/docker-socket-proxy) allows only
   ping and version. Read or read-write access is an explicit opt-in.
-- **Sanitized host config.** Host Git and tool preferences pass through a
-  networkless sanitizer. The agent gets allowlisted fields only. Credentials,
-  hooks, `statusLine`, and Git credential helpers, aliases, and includes are
-  removed.
+- **Sanitized host config.** A networkless sanitizer copies allowlisted host
+  Git and tool preferences. It removes credential fields, hooks, `statusLine`,
+  Git credential helpers, aliases, and includes from the seed.
 - **Log in once.** A networkless credential bridge shares only login tokens
   between projects. Transcripts, memory, and settings stay per project.
 - **Validated before start.** `aic` checks the managed files and the fully
@@ -45,7 +44,7 @@ root-managed shell and config startup.
 ## Quick start
 
 You need Docker Engine 26+ with Compose 2.35+ (Docker Desktop, OrbStack,
-Colima, Rancher Desktop, rootful Lima, or rootless Docker), Node.js 18+, and
+Colima, Rancher Desktop, rootful Lima, or native rootful Docker), Node.js 20+, and
 a Git checkout. See [Install](docs/user/install.md) for the details.
 
 1. Install the CLI:
@@ -79,8 +78,11 @@ a Git checkout. See [Install](docs/user/install.md) for the details.
    claude        # bypass mode, inside the sandbox
    ```
 
-In VS Code, run `aic init` once, then use **Dev Containers: Reopen in
-Container**. See [Usage](docs/user/usage.md).
+If your agent must stay separate from host Git credentials, use a fresh
+container exclusively with `aic shell` or `aic run`. VS Code can forward
+your SSH agent and HTTPS Git credentials and copy your host Git config when
+you select **Dev Containers: Reopen in Container**. See
+[VS Code credential sharing](docs/user/security.md#vs-code-credential-sharing).
 
 Or let your AI agent set up the project for its stack. Open Claude Code,
 Codex, or OpenCode **on your host**, in the project directory, in its normal
@@ -105,8 +107,9 @@ files and writes them after you approve. See
 | Surface | In the container? |
 |---|---|
 | Project directory | **Yes, read-write**, at `/workspace`. `.devcontainer/` and the Git control files are read-only. |
-| Host home, `~/.ssh`, SSH agent, host credentials | **No.** You log in once inside the container. |
-| Host Git and tool config | **Sanitized copy only.** Safe preference fields, read-only. |
+| Host home and `~/.ssh` | Outside the default mounts. |
+| SSH agent and Git credentials | The CLI uses in-container logins. VS Code can also use host credentials while attached. |
+| Host Git and tool config | Read-only, sanitized preferences. VS Code can also copy the raw host Git config. |
 | Host Docker daemon | **No object access** by default. `--docker-read` and `--docker` are opt-ins. |
 | `.env*` files in the project | **Best-effort block only.** Keep secrets that you cannot lose out of the project directory. |
 | Outbound network | **Mostly open** by default. Metadata endpoints are blocked. Opt in to the [allowlist](docs/user/network-allowlist.md). |

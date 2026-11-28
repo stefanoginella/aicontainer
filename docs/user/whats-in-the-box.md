@@ -25,7 +25,7 @@ developer-experience defaults.
   pull/push behavior, and signing intent.
 - A narrow helper validates the generated config. It installs the config one
   time at `/etc/aic/user-config/gitconfig` as `root:root 0444`.
-- These items never cross: credential helpers, aliases, includes, hooks,
+- The sanitizer excludes credential helpers, aliases, includes, hooks,
   remotes, and settings that contain a command or a path.
 - aic adds one credential helper of its own: `/usr/bin/gh auth git-credential`
   for `https://github.com` and `https://gist.github.com`. Thus `git push` over
@@ -111,7 +111,7 @@ them, and `git status` shows each change that the agent makes to them. These
 files can hold hooks that a host AI tool runs. See
 [Threat model](security.md#not-sandboxed-unless-you-opt-in).
 
-### No host credential forwarding
+### CLI credentials
 
 aic does not forward these items:
 
@@ -121,9 +121,9 @@ aic does not forward these items:
 - literal secrets from seeded tool or MCP config
 
 You log in one time *inside* the container. The tokens persist in hardened
-subpaths of `aic-auth-global`. The SSH agent and `~/.ssh` are not in the
-container. Thus, use [`aic signing`](signing.md) for a signing key that only
-the sandbox uses.
+subpaths of `aic-auth-global`. Use [`aic signing`](signing.md) for a
+sandbox-only signing key. The editor has separate credential-sharing
+features. See [VS Code credential sharing](security.md#vs-code-credential-sharing).
 
 ## Developer-experience defaults
 

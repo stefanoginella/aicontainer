@@ -168,6 +168,6 @@ cmd_completion () {
     "")   usage_die "usage: aic completion <bash|zsh|fish>" ;;
     *)    usage_die "unsupported shell: $shell (supported: bash, zsh, fish)" ;;
   esac
-  command -v node >/dev/null 2>&1 || die "Node.js 18+ is required for shell completion"
+  command -v node >/dev/null 2>&1 || die "Node.js 20+ is required for shell completion"
   node "$AIC_HOME/lib/cli-spec.mjs" completion "$shell" || die "could not generate the completion script"
 }

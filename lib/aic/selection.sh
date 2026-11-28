@@ -24,37 +24,24 @@ validate_tools () {
   # Normalize a user-supplied list ("codex,claude-code", "claude-code ,codex")
   # to canonical "claude-code,codex,opencode" order. Dies on unknown tools or
   # empty input.
-  local raw="$1"
-  raw="$(printf '%s' "$raw" | tr -d '[:space:]')"
-  [ -n "$raw" ] || die "no tools selected (valid: $KNOWN_TOOLS)"
-  local has_claude=0 has_codex=0 has_opencode=0
-  case ",$raw," in *,claude-code,*) has_claude=1 ;; esac
-  case ",$raw," in *,codex,*)       has_codex=1 ;; esac
-  case ",$raw," in *,opencode,*)    has_opencode=1 ;; esac
-  # Validate by elimination: strip known tokens and separators; anything left
-  # is an unknown tool (avoids touching IFS or spawning a subshell).
-  local rest="$raw"
-  rest="${rest//claude-code/}"
-  rest="${rest//codex/}"
-  rest="${rest//opencode/}"
-  rest="${rest//,/}"
-  [ -z "$rest" ] || die "unknown tool(s) in '$1' (valid: $KNOWN_TOOLS)"
-  local result=""
-  [ "$has_claude" = "1" ]   && result="claude-code"
-  [ "$has_codex"  = "1" ]   && result="${result:+$result,}codex"
-  [ "$has_opencode" = "1" ] && result="${result:+$result,}opencode"
-  [ -n "$result" ] || die "no tools selected (valid: $KNOWN_TOOLS)"
-  echo "$result"
+  local names="${1//[[:space:]]/}" tool result=""
+  [ -n "$names" ] || die "no tools selected (valid: $KNOWN_TOOLS)"
+  # A field may have padding, but each comma must separate two complete names.
+  local field="[[:space:]]*(${KNOWN_TOOLS// /|})[[:space:]]*"
+  local list="^${field}(,${field})*$"
+  [[ "$1" =~ $list ]] || die "invalid tool list (valid: $KNOWN_TOOLS)"
+  for tool in $KNOWN_TOOLS; do
+    case ",$names," in
+      *,"$tool",*) result="${result:+$result,}$tool" ;;
+    esac
+  done
+  printf '%s\n' "$result"
 }
 
 prompt_tools () {
-  # Renders an interactive checkbox menu on /dev/tty and writes the
-  # comma-separated selection to stdout. Falls back to both tools when
-  # no controlling terminal is available (e.g. CI, piped install).
-  # The probe-open is the only reliable check: /dev/tty exists as a device
-  # node even in non-interactive contexts, but opening it fails. We probe
-  # in a subshell so the test never leaves stale fds in the parent.
-  if ! (exec 3</dev/tty 4>/dev/tty) 2>/dev/null; then
+  # Only an interactive stdin can request the menu. The separate /dev/tty
+  # probe checks that the controlling terminal can carry the menu and keys.
+  if [ ! -t 0 ] || ! (exec 3</dev/tty 4>/dev/tty) 2>/dev/null; then
     echo "claude-code,codex,opencode"
     return
   fi
@@ -155,7 +142,7 @@ validate_shell () {
 prompt_shell () {
   # Single-select radio menu on /dev/tty. Falls back to the default shell
   # when stdin isn't a TTY (CI, piped install).
-  if ! (exec 3</dev/tty 4>/dev/tty) 2>/dev/null; then
+  if [ ! -t 0 ] || ! (exec 3</dev/tty 4>/dev/tty) 2>/dev/null; then
     echo "$DEFAULT_SHELL"
     return
   fi

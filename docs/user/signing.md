@@ -3,18 +3,15 @@
 This page explains how to sign commits inside the sandbox with `aic signing`.
 It also explains the risks of a signing key that the agent can read.
 
-## Why host signing does not work in the sandbox
+## How aicontainer handles host signing
 
-You can sign commits on your host (`commit.gpgsign=true`, SSH or GPG). This
-does not work inside the sandbox by default. Your signing key is on the host,
-and aicontainer does **not** forward `~/.ssh` or the SSH agent on purpose (see
-the [threat model](security.md)). Without a change, Git fails every commit
-with `Couldn't find key in agent`.
+The managed Git config keeps the host's signing preference and uses a
+sandbox signing key. If the host signs commits and the sandbox has no key,
+aicontainer turns signing off and prints a notice. Git can then create
+unsigned commits.
 
-So when a host signs commits and has no sandbox key, aicontainer turns signing
-**off inside the container**. Commits succeed, but they are unsigned.
-aicontainer prints a one-line notice. This is better than a `git commit` that
-fails with an unclear error.
+An editor can separately forward a host SSH agent. See
+[VS Code credential sharing](security.md#vs-code-credential-sharing).
 
 ## Set up a sandbox-only signing key
 

@@ -44,6 +44,31 @@ socket_proxy_live_mode () {
   printf '%s\n' "$mode"
 }
 
+# Compare only direct bind mounts from the primary service. Query one running
+# container with this checkout's workspace, Compose project and service labels.
+print_bind_mounts () {
+  local project="$1" configured="$2" cid running
+  printf '    Configured devcontainer bind mounts (host -> container):\n'
+  printf '%s\n' "${configured:-      unknown (Compose model unavailable)}"
+  if ! cid="$(docker ps -q --filter "label=com.docker.compose.project=$project" \
+      --filter 'label=com.docker.compose.service=devcontainer' \
+      --filter "label=devcontainer.local_folder=$(canonical_root)" 2>/dev/null)"; then
+    printf '    Running devcontainer bind mounts: unknown (Docker unavailable).\n'
+  elif [ -z "$cid" ]; then
+    printf '    No running devcontainer for this checkout.\n'
+  elif [[ "$cid" != *$'\n'* ]] && running="$(docker inspect --type container \
+      --format '{{if eq .State.Status "running"}}{{json .Mounts}}{{else}}null{{end}}' "$cid" 2>/dev/null \
+      | aic_helper bind-mounts running 2>/dev/null)"; then
+    if [ "$running" = "$configured" ]; then
+      printf '    Running devcontainer bind mounts match the configuration.\n'
+    else
+      printf '    Running devcontainer bind mounts (host -> container):\n%s\n' "$running"
+    fi
+  else
+    printf '    Running devcontainer bind mounts: unknown (could not inspect one running container).\n'
+  fi
+}
+
 # Print the trust boundary for the current project: what the agent can read,
 # write, and reach. Folded into `aic up` (mode=up reports network OPEN without
 # .devcontainer/firewall-enable, since a freshly (re)created container then
@@ -67,22 +92,18 @@ print_boundary_summary () {
   printf "\n%saic: trust boundary for project '%s'%s\n\n" "$b" "$project" "$rst"
 
   printf "  %sFilesystem%s\n" "$b" "$rst"
-  printf "    rw   /workspace                               your project (the only writable host path)\n"
-  printf "    ro   /host-seed/*.json                        root-sanitized, allowlisted preferences\n"
-  printf "    ro   .devcontainer/, top-level .git controls  AI cannot rewrite its sandbox or this repo's Git config/hooks\n"
+  print_bind_mounts "$project" "${2:-}"
   printf "    %s! host Git here can still run agent-written files%s: submodules, nested repos, hook scripts kept in the repo\n" "$y" "$rst"
-  printf "    %s--   raw host config, host home, ~/.ssh, host credentials: NOT mounted%s\n" "$dim" "$rst"
 
   printf "\n  %sSecrets%s\n" "$b" "$rst"
   printf "    .env* reads/writes blocked by the PreToolUse hook (fires even in bypass mode)\n"
   printf "    %syour project's own .env still lives in /workspace: the hook gates the agent, not the file%s\n" "$dim" "$rst"
   printf "    tool login: only four validated JSON credential files and gh/npm login entries cross projects via a networkless sidecar\n"
-  printf "    git credentials: none forwarded (you auth fresh inside); global Git config is root-owned under /etc\n"
+  printf "    Git credentials: log in inside a fresh CLI-only container.\n"
+  printf "    VS Code attachment can forward your SSH agent, use host HTTPS Git credentials, and copy raw host Git config.\n"
+  printf "    To keep editor credential sharing off, use a fresh container only with 'aic shell' or 'aic run'.\n"
 
-  # Commit signing: the host signing key is never forwarded, so signing only
-  # works here via a sandbox key set up with `aic signing`. Surface the state
-  # so a host that signs commits doesn't hit a cryptic failure (or silently
-  # push unsigned commits) without warning.
+  # Report the signing mode of the managed Git config.
   local sg_st sg_mode sg_key sg_host
   sg_st="$(signing_state 2>/dev/null)" || sg_st="mode= key=0"
   sg_mode="${sg_st#mode=}"; sg_mode="${sg_mode%% key=*}"
@@ -93,7 +114,7 @@ print_boundary_summary () {
   elif [ "$sg_key" = "1" ]; then
     printf "    commit signing: sandbox ssh key (register its pubkey on GitHub to verify)\n"
   elif [ "$sg_host" = "true" ]; then
-    printf "    %s! commit signing: host signs, but its key isn't here%s — commits unsigned; run 'aic signing'\n" "$y" "$rst"
+    printf "    %s! commit signing: host signs; sandbox signing key missing%s — commits unsigned; run 'aic signing'\n" "$y" "$rst"
   fi
 
   printf "\n  %sSessions%s\n" "$b" "$rst"

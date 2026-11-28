@@ -12,7 +12,7 @@ The selected local Docker socket is generated host state. `aic init`, `aic sync`
 2. They derive the runtime UID:GID for Dev Containers.
 3. They atomically write `.devcontainer/.env` again.
 
-The managed `template/gitignore` is copied as `.devcontainer/.gitignore`, and it excludes that file. So rootless Docker, Docker Desktop, Colima, and OrbStack work without flags and without machine-specific diffs.
+The managed `template/gitignore` is copied as `.devcontainer/.gitignore`, and it excludes that file. Each runtime can use its own socket path without machine-specific diffs. Rootless Docker has a separate [workspace permission limitation](../user/install.md#prerequisites).
 
 ### The project name in `.env`
 

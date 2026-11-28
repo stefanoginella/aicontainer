@@ -15,12 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: the host CLI requires Node.js 20 or later.**
+  Upgrade Node.js before installing aicontainer.
 - **Breaking: OpenCode no longer imports literal MCP OAuth client secrets.**
   Configure the credential inside the sandbox. Rotate any host secret that
   an earlier version copied into a project.
 
 ### Fixed
 
+- **Doctor warns about workspace permissions on native rootless Docker.**
+  Use a rootful Docker context for a standard user-owned Linux checkout.
+- **Preflight shows writable host mounts from project overrides.**
+- **Redirected input selects the default tools and shell during init.**
+- **Invalid tool lists stop init and sync before files change.**
 - **Preflight reports the running proxy's Docker access settings.** It shows
   when a configuration change still needs a rebuild.
 - **A fresh clone keeps its approval on first start.** `aic trust`
@@ -35,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **The security report explains VS Code credential sharing.**
+  Use a fresh CLI-only container when host credentials must stay isolated.
+- **Legacy OpenCode providers use the same endpoint checks as native providers.**
+  Configure a rejected endpoint inside the sandbox. Rotate a credential
+  embedded in a provider URL that an earlier version imported.
 - **OpenCode 2 host MCP launchers get the same checks as OpenCode 1.**
   Configure servers with custom commands or extra arguments inside the sandbox.
 - **A failed tool settings reset skips that tool's update.**

@@ -122,7 +122,10 @@ Docker read/write consent is separate state outside the repository. A Compose ed
 ## Where validation runs
 
 - `aic shell`, `run`, `up`, `rebuild`, and the mutating `signing` actions validate before they give the project configuration to Dev Containers.
-- `preflight` validates before it reports.
+- `preflight` validates before it reports. It and `up` use the same resolved
+  model to report the primary service’s configured bind mounts. The live
+  report uses only mount metadata from one running container with matching
+  workspace, project, and service labels.
 - The generated VS Code initializer validates before Compose creation. The bootstrap limit applies (see [Version drift and update notifications](version-drift.md)).
 
 Guarded by `tests/test-aic-host-security.sh` and the matching workflow smoke tests. Extend them when the model changes.
@@ -131,8 +134,8 @@ Guarded by `tests/test-aic-host-security.sh` and the matching workflow smoke tes
 
 `aic doctor` checks these items:
 
-- host versions,
-- the selected local Unix-socket Docker context, and its runtime and bind source (it warns on an unrecognized macOS VM),
+- the host Node.js version against the package engine minimum (Node.js 20),
+- the selected local Unix-socket Docker context, and its runtime and bind source (it warns on an unrecognized macOS VM and on rootless Linux workspace permissions),
 - Compose 2.35+ with subpath schema and `config --no-env-resolution --no-interpolate` support (stdin-only parses; no probe volume),
 - the Dev Container CLI,
 - the conventional Git-root shape,

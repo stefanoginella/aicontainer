@@ -16,16 +16,21 @@ aicontainer.
   - [Colima](https://github.com/abiosoft/colima)
   - [Rancher Desktop](https://rancherdesktop.io/)
   - a rootful [Lima](https://lima-vm.io/) VM
-  - rootless Docker Engine
+  - native rootful Docker Engine on Linux
 
   aic finds the selected context automatically. As in the Docker CLI,
   `DOCKER_HOST` wins over `DOCKER_CONTEXT`.
+
+  Native rootless Docker on Linux maps the daemon user's checkout to
+  container root. With standard file permissions, the non-root `vscode` user
+  cannot create or edit project files. Use a rootful Docker context for
+  ordinary checkouts. See [Docker's UID mapping](https://docs.docker.com/engine/security/rootless/uid-gid-mapping/).
 
   A rootless daemon inside a VM does not work (for example, Lima's default
   `docker` template). aic does not know the location of its socket in the VM.
   Use Lima's `docker-rootful` template instead. On Linux, aic does not detect
   Colima when you start it with `--hostname`. Keep the default Colima hostname.
-- Node.js 18+. npm and the bundled `@devcontainers/cli` need it.
+- Node.js 20+. npm and the bundled `@devcontainers/cli` need it.
 - A conventional Git checkout, opened at its repository root. `.git` must be a
   real directory. It must not be a symlink. It must not be the `.git` file of a
   linked worktree or of a submodule checkout. aic protects the control files in
@@ -130,9 +135,10 @@ The `gh` login also gives Git its credentials for HTTPS remotes on
 - When `gh auth login` asks to authenticate Git with your GitHub credentials,
   select **No**. Do not run `gh auth setup-git`. The managed Git config is
   read-only, so this step fails. aic already sets the same helper.
-- The helper works only for `https://github.com` and `https://gist.github.com`.
-  For GitHub Enterprise, GitLab, or other hosts, aic sets no helper. Push
-  from the host.
+- The managed helper covers `https://github.com` and `https://gist.github.com`.
+  For other HTTPS hosts, such as GitLab, an attached VS Code editor can
+  install a helper that uses the host login. See
+  [VS Code credential settings](usage.md#vs-code-credential-settings).
 
 The agent can push with this login too. See "Git push to GitHub" in
 [Security](security.md).

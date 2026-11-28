@@ -35,6 +35,13 @@ keep its arguments out of diagnostics. The accepted forms and migration
 steps are in [MCP servers](../user/multi-project.md#mcp-servers).
 The host fixture is `tests/test-aic-seed-mcp.py`.
 
+Check every legacy OpenCode provider endpoint before publishing the seed,
+including per-model and adapter overrides. The main container can read the
+seed for an unselected tool. Use the public-root check from the Codex and
+native OpenCode providers. Reject the whole definition and disable a
+rejected provider ID so the built-in catalog cannot change the route.
+Keep endpoint values out of diagnostics.
+
 ### Personal overlay files
 
 The personal overlay is the one exception to JSON sanitization. The files `rc.zsh`, `p10k.zsh`, and `statusline.{sh,mjs,js,py}` are **code**. The sanitizer copies them verbatim (bounded, root-owned `0444`) into the same sanitized volume. The sanitizer does not do these things to the overlay files:
@@ -304,7 +311,9 @@ token in `~/.config/gh/hosts.yml` and run `gh` itself.
    (`credential.helper`, another URL, `username`, `useHttpPath`) and every
    `url.*` key stays forbidden. Keep `GH_CREDENTIAL_CONFIG` and
    `REQUIRED_EXACT_VALUE_LISTS` aligned.
-4. There is no helper for other hosts (GitHub Enterprise, GitLab). Do not add
+4. The managed Git config supplies a helper only for those two hosts.
+   An attached editor can supply a separate helper for other HTTPS hosts.
+   See [VS Code credential sharing](../user/security.md#vs-code-credential-sharing). Do not add
    a helper for a host that the user configures. That needs a validator that
    accepts a value from outside aic.
 
@@ -314,7 +323,11 @@ the gh credential helper for GitHub" smoke.
 
 ## Commit signing (`aic signing`)
 
-The host signing key is never forwarded. This is the no-`~/.ssh` and no-agent guarantee. So `aic signing` provisions a *sandbox-only* ed25519 key in the `aic-auth-global` volume, under `~/.config/aic-auth/signing/`. The directory holds the key and a `mode` marker: `auto`, `byok`, or `disabled`.
+`aic signing` provisions a sandbox-only ed25519 key in the
+`aic-auth-global` volume, under `~/.config/aic-auth/signing/`. The directory
+holds the key and a `mode` marker (`auto`, `byok`, or `disabled`). The CLI
+does not forward the host SSH agent. The editor can forward it when it
+attaches. See [VS Code credential sharing](../user/security.md#vs-code-credential-sharing).
 
 ### Rules (do not change)
 

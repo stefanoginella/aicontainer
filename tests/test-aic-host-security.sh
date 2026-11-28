@@ -1903,8 +1903,12 @@ done
 # Resolved-Compose validation inspects every service and aliases, not raw YAML
 # patterns only. Non-interactive startup must fail before devcontainer/Docker up.
 new_project "$TMP/unsafe"
+mkdir "$TMP/shared-artifacts"
 cat > "$TMP/unsafe/.devcontainer/docker-compose.override.yml" <<'YAML'
 services:
+  devcontainer:
+    volumes:
+      - ../../shared-artifacts:/workspace/artifacts:rw
   attacker:
     image: busybox
     privileged: true
@@ -1937,6 +1941,8 @@ grep -q 'resolved project configuration requests extra host access' <<<"$out" \
   || fail "preflight did not report unsafe resolved configuration"
 grep -q 'trust boundary for project' <<<"$out" \
   || fail "preflight omitted its boundary summary after findings"
+grep -Eq 'rw  ".*/shared-artifacts" -> "/workspace/artifacts"' <<<"$out" \
+  || fail "preflight omitted the writable external bind from the resolved configuration"
 trust_after=$(find "$TMP/state/aicontainer" -path '*/trust/*' -type f 2>/dev/null | wc -l | tr -d ' ')
 [ "$trust_before" = "$trust_after" ] || fail "preflight wrote trust state"
 
@@ -2162,6 +2168,28 @@ while True:
 sys.stdout.buffer.write(buf)
 sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
 PY
+
+# A script launched from a terminal can redirect stdin and still have a
+# controlling terminal. Each omitted init choice must use its documented default.
+stdin_project="$TMP/redirected-init"
+mkdir "$stdin_project"
+git -C "$stdin_project" init -q
+check_redirected_init() {
+  local tools="$1" shell="$2" result config="$stdin_project/.devcontainer/devcontainer.json"
+  shift 2
+  result=$(cd "$stdin_project" && AIC_HOME="$ROOT" python3 -I "$TMP/pty-yes.py" \
+    /bin/sh -c 'test -t 0 && exec "$@" </dev/null' sh "$ROOT/aic" init --force "$@") \
+    || fail "init with redirected stdin failed: $result"
+  case "$result" in
+    *'Which AI tools'*|*'Which shell'*) fail "init prompted with redirected stdin: $result" ;;
+  esac
+  grep -Fq "\"AIC_TOOLS\": \"$tools\"" "$config" || fail "expected init to select $tools"
+  grep -Fq "\"AIC_SHELL\": \"$shell\"" "$config" || fail "expected init to select $shell"
+}
+check_redirected_init claude-code,codex,opencode zsh
+check_redirected_init codex zsh --with codex
+check_redirected_init claude-code,codex,opencode fish --shell fish
+
 printf 'alias ll="ls -la"\n' > "$TMP/project-code/.devcontainer/shell-rc.zsh"
 # Dev Containers can run the initializer on a pty. It must refuse, never prompt.
 if out=$(cd "$TMP/project-code" && XDG_STATE_HOME="$TMP/state" AIC_HOME="$ROOT" \

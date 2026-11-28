@@ -6,9 +6,12 @@ the host Docker daemon stronger.
 
 ## What crosses the boundary
 
-This table shows, at a glance, what the in-container agent can touch on your
-host. To print this table for your *actual* configuration, run `aic preflight`
-in a project. `aic up` also shows it automatically at the end of every run.
+This table describes the default stack. Run `aic preflight` to see the
+configured host bind mounts of the devcontainer, their targets, and their
+read/write modes. The report includes project overrides. If the mounts of
+the running devcontainer differ, the report lists them separately. A mode
+of `rw` permits writes at the mount level. File permissions still apply.
+`aic up` shows the same report after startup.
 
 For Docker access, the report shows the configured mode and the flags on the
 running socket proxy. After a mode change with `aic sync`, run `aic rebuild`
@@ -17,11 +20,11 @@ running proxy with a recognized configuration.
 
 | Surface | Crosses the boundary? |
 |---|---|
-| Project directory | **Yes, read-write** (`/workspace`). This is the one writable host path. `.devcontainer/` and the Git control files of the repository (config, hooks) are read-only. Submodules and nested repositories are not read-only: see [Threat model](#threat-model). |
-| Host Git / Claude / Codex / OpenCode config | A fixed, root-only, networkless one-shot sanitizer reads the raw files. The agent receives root-owned JSON with allowlisted preferences. The sanitizer removes executable Git config, credential fields and security-policy fields. It also skips MCP launch commands with unsupported arguments. See [Config seeding from the host](multi-project.md). |
+| Project directory | **Yes, read-write** (`/workspace`). Project overrides can bind additional writable host paths. `.devcontainer/` and the Git control files of the repository (config, hooks) are read-only. Submodules and nested repositories are not read-only: see [Threat model](#threat-model). |
+| Host Git / Claude / Codex / OpenCode config | A root-only, networkless sanitizer reads the raw files and writes root-owned JSON with allowlisted preferences. It removes executable Git config, credential fields and security-policy fields and skips unsupported MCP launch commands. VS Code can also copy the raw host Git config into the container. See [Config seeding from the host](multi-project.md) and [VS Code credential sharing](#vs-code-credential-sharing). |
 | Host shell startup files (`.zshrc`, `.bashrc`, fish config, p10k) and Claude `statusLine` | **Not automatically.** Shells start from root-managed aicontainer profiles, and aic drops the host `statusLine` command. Thus nothing on the host side plants startup code. You can opt in for each file: copy it into `~/.config/aicontainer/` (`rc.zsh`, `p10k.zsh`, `statusline.*`). These files cross verbatim and are root-locked in the container. See [Personal shell config and statusline](personal-config.md). |
-| Host home, `~/.ssh`, SSH-agent socket | **No.** aic does not mount or forward them. |
-| Host credentials (API keys, `gh` token, keychain) | **No.** aic forwards nothing automatically. You log in one time *inside* the container. |
+| Host home, `~/.ssh`, SSH-agent socket | The default mounts exclude the host home and `~/.ssh`. VS Code can forward a running SSH agent when it attaches. |
+| Host credentials | In a fresh CLI-only container, log in to each tool inside the container. VS Code can also use the host HTTPS Git credential helper and copy credentials stored in Git config. |
 | Host agent-status receiver | **No by default.** A host-global marker opts all projects into metadata-only Claude/Codex lifecycle callbacks at one fixed local URL. Repositories cannot enable or redirect it. See [Agent status relay](status-relay.md). |
 | Package-manager caches | **No.** They are container-local volumes, not your host caches. |
 | Clipboard / browser | **No.** aic bridges nothing. |
@@ -37,11 +40,12 @@ to the network row.
 
 ### Sandboxed
 
-- **Filesystem.** The project is the only writable host path. Raw host
-  tool/Git config is visible only in the isolated one-shot sanitizer. The agent
-  sees the fixed, allowlisted JSON output of the sanitizer, read-only. Host
-  home, shell startup files, `~/.ssh`, agent sockets, package caches, and tool
-  history are not in the container.
+- **Filesystem.** The default stack gives the agent one writable host path,
+  the project. The sanitizer reads raw host tool and Git config and gives the
+  agent a read-only seed. The default mounts exclude the host home, host shell
+  startup files, `~/.ssh`, agent sockets, host package caches, and tool
+  history. An editor can supply additional data when it attaches. See
+  [VS Code credential sharing](#vs-code-credential-sharing).
 - **Process namespace.** Container processes do not see host processes.
 - **Runaway limit.** The devcontainer runs with `pids_limit: 4096`. Thus a fork
   bomb or a stuck agent loop cannot use all host PIDs. If a workload needs
@@ -218,26 +222,25 @@ to the network row.
     hosts from the repository. The agent cannot change these files, because
     `.devcontainer/` is read-only in the container. They need no `aic trust`:
     with them, egress is never wider than the open default.
-- **Git identity.** aic copies safe identity/workflow preferences from the
-  host. Thus the agent can commit as that identity. aic does not forward
-  host credential helpers and signing keys. For a sandbox-only key, use
-  [`aic signing`](signing.md).
+- **Git identity.** aic copies safe identity and workflow preferences from the
+  host. Thus the agent can commit as that identity. For a sandbox-only signing
+  key, use [`aic signing`](signing.md).
 - **Git push to GitHub.** The managed Git config sets one credential helper:
   the root-owned `/usr/bin/gh`, for `https://github.com` and
   `https://gist.github.com` only. Thus the agent can push over HTTPS with the
   `gh` login that you make inside the container. This gives the agent no new
   power: it can already read the `gh` token in `~/.config/gh/hosts.yml`.
-  Other hosts (GitHub Enterprise, GitLab, and others) get no helper, and the
-  container has no SSH key. See
+  aic configures this helper only for those two hosts. See
   [Push to GitHub from the container](install.md#push-to-github-from-the-container).
 - **Sandbox signing key.** The agent in every project can read the key that
   `aic signing` creates. See [Commit signing](signing.md).
 - **Secrets in the project directory.** The `.env*` check is a best-effort
   hook. It is not a mount or a permission. Think of all content in
   `/workspace` as readable by the agent.
-- **Host credentials.** aic forwards nothing automatically. The AI can use
-  only what you explicitly log in to inside the container: `claude /login`,
-  `codex auth login`, `opencode auth login`, `gh auth login`.
+- **Tool credentials.** The AI can use the accounts that you log in to inside
+  the container with `claude /login`, `codex auth login`, `opencode auth login`,
+  or `gh auth login`. VS Code attachment also changes access to host Git
+  credentials. See [VS Code credential sharing](#vs-code-credential-sharing).
 
   > **Warning:** Prefer a fine-grained `gh` PAT. These tokens are in the shared
   > `aic-auth-global` volume, so a compromised session in **any** project can
@@ -258,6 +261,29 @@ to the network row.
 > **Warning:** Do not use aicontainer on a network where access to internal
 > services is a concern, or enable the
 > [network allowlist](network-allowlist.md) there.
+
+### VS Code credential sharing
+
+When VS Code Dev Containers attaches, its default settings can give processes
+in the container access to host Git credentials, even with the managed template.
+
+- If a host SSH agent is available, the extension forwards it. A process can
+  request authentication with a loaded key while the editor is attached.
+  Restrictions on the key, such as confirmation for each use, still apply.
+- The extension can copy the raw host Git config into the container user's
+  home. The agent can read the copy, including any inline secrets, even though
+  Git uses aicontainer's managed global config. Closing the editor leaves the
+  copy in the container.
+- The extension can install an HTTPS credential helper that delegates to host
+  Git. It can do this on a later attach. For example, Git can use your host
+  GitLab login while attached. The managed config selects the container's
+  `gh` helper for GitHub and Gist.
+
+To keep this editor sharing out of a project, start a fresh container and use
+only `aic shell` or `aic run` to enter it. Keep VS Code Dev Containers detached.
+For host editor settings and details, see
+[VS Code credential settings](usage.md#vs-code-credential-settings) and
+[Microsoft's credential-sharing guide](https://code.visualstudio.com/remote/advancedcontainers/sharing-git-credentials).
 
 ### Git hooks on the host
 
@@ -310,8 +336,10 @@ you enable Docker write access for a project:
   ([docs](https://docs.docker.com/engine/security/userns-remap/)). These map
   container-`root` to an unprivileged host user. Thus even a
   `--privileged`/host-mount escape does not become real host root. (Opt-in
-  Docker write access exposes this type of escape.) OrbStack and Colima
-  already run the daemon in a VM, which gives you a similar boundary on macOS.
+  Docker write access exposes this type of escape.) Check the
+  [workspace permission limitation](install.md#prerequisites) before you
+  select native rootless Docker. OrbStack and Colima already run the daemon
+  in a VM, which gives you a similar boundary on macOS.
 - **Docker access at none.** Keep Docker access at **none** (the default) for
   untrusted or prompt-injectable work. Opt into reads only when host object
   visibility is acceptable. Use write mode only where testcontainers or

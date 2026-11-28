@@ -80,14 +80,14 @@ cmd_doctor_run () {
 doctor_check_node () {
   local node_raw node_version
   if ! command -v node >/dev/null 2>&1; then
-    doctor_fail node "Node.js 18+ is required — install a current Node.js LTS release"
+    doctor_fail node "Node.js 20+ is required — install a current Node.js LTS release"
   else
     node_raw="$(node --version 2>/dev/null)" || node_raw=""
     node_version="$(diagnostic_version "$node_raw")"
-    if [ -n "$node_version" ] && version_at_least "$node_version" 18.0.0; then
-      doctor_ok node "Node.js $node_version (minimum 18)"
+    if [ -n "$node_version" ] && version_at_least "$node_version" 20.0.0; then
+      doctor_ok node "Node.js $node_version (minimum 20)"
     else
-      doctor_fail node "Node.js ${node_version:-unknown} is too old — install Node.js 18+"
+      doctor_fail node "Node.js ${node_version:-unknown} is too old — install Node.js 20+"
     fi
   fi
 }
@@ -149,6 +149,11 @@ doctor_check_docker_socket () {
           # macOS has no native daemon, so this daemon runs in a VM that aic
           # cannot map. Its daemon cannot bind the macOS socket path.
           doctor_warn docker-runtime "Docker runtime $runtime_kind runs in a VM that aic does not recognize; the managed socket mount may fail — use Docker Desktop, OrbStack, Colima, Rancher Desktop, or a rootful Lima VM"
+        elif [ "$runtime_kind" = rootless ]; then
+          # Docker maps the daemon user's files to container root. The socket
+          # is usable, but ordinary checkout permissions prevent vscode from
+          # writing. A read-only doctor cannot verify a custom filesystem map.
+          doctor_warn docker-runtime "Rootless Docker maps the daemon user's files to container root. The vscode user cannot write an ordinary checkout. Select a rootful Docker context for this project."
         else
           doctor_ok docker-runtime "Docker runtime $runtime_kind: managed helpers will bind the selected local socket"
         fi

@@ -420,9 +420,53 @@ def _seed_opencode_v2_providers(host: dict, seeded: dict) -> None:
     if providers:
         seeded["provider"] = providers
     if disabled:
-        seeded["disabled_providers"] = disabled
+        seeded.setdefault("disabled_providers", []).extend(disabled)
         log("sanitizer: disabled unsupported OpenCode provider definitions; configure these providers "
             "inside the sandbox before selecting their models")
+
+
+def _public_legacy_provider_urls(value: object, *, name_map: bool = False) -> bool:
+    """Check the route for the provider, model overrides and adapter options."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            # In models and variants, the key is a user-selected name. A
+            # model called "api" or "baseURL" is not itself an endpoint.
+            if not name_map and (key in {"api", "endpoint"} or key.lower().endswith("url")):
+                if not _provider_base_url(item):
+                    return False
+            elif not _public_legacy_provider_urls(item, name_map=not name_map and key in {"models", "variants"}):
+                return False
+    elif isinstance(value, list):
+        return all(_public_legacy_provider_urls(item) for item in value)
+    elif isinstance(value, str) and value.lstrip().lower().startswith(("http://", "https://")):
+        # Adapter-specific options can use their own key for the endpoint.
+        return _provider_base_url(value)
+    return True
+
+
+def _filter_opencode_v1_providers(host: dict, seeded: dict) -> None:
+    providers = seeded.get("provider")
+    if not isinstance(providers, dict):
+        seeded.pop("provider", None)
+        return
+    native = host.get("providers")
+    aliases = {"azure-cognitive-services": "azure", "google-vertex-anthropic": "google-vertex"}
+    rejected = False
+    for key, entry in list(providers.items()):
+        canonical = aliases.get(key, key)
+        if isinstance(native, dict) and canonical in native:
+            # Native V2 definitions win even when their V1 name was different.
+            del providers[key]
+        elif not isinstance(entry, dict) or not _public_legacy_provider_urls(entry):
+            del providers[key]
+            rejected = True
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", canonical, re.ASCII):
+                disabled = seeded.setdefault("disabled_providers", [])
+                if canonical not in disabled:
+                    disabled.append(canonical)
+    if rejected:
+        log("sanitizer: skipped a legacy OpenCode provider with an unsupported endpoint; "
+            "configure it inside the sandbox")
 
 
 def _sanitize_opencode_seed() -> dict:
@@ -437,6 +481,7 @@ def _sanitize_opencode_seed() -> dict:
     provider = seeded.get("provider")
     if isinstance(provider, dict) and _scrub_provider_secrets(provider):
         log("sanitizer: stripped inline OpenCode provider secret(s)")
+    _filter_opencode_v1_providers(host, seeded)
     _seed_opencode_v2_providers(host, seeded)
     return seeded
 

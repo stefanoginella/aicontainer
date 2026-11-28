@@ -103,6 +103,8 @@ Rules for a program:
   gitignored `.devcontainer/.env` before approval. One approval covers
   the first start.
   Changes to the approved project configuration require a new approval.
+- `aic preflight` lists the devcontainer bind mounts from the resolved Compose
+  configuration. It also checks the mounts of the running devcontainer.
 - `aic preflight` reports the configured Docker access mode and checks the
   running proxy. A pending change takes effect when the proxy is recreated.
 - Each command refuses an argument that the table does not name, with exit
@@ -191,12 +193,12 @@ An item in `checks` or `findings` has three members: `id`, `level`, and
 
 | Id | What it checks |
 |---|---|
-| `node` | Node.js 18 or later on the host |
+| `node` | Node.js 20 or later on the host |
 | `docker-cli` | The Docker CLI is installed |
 | `docker-daemon` | The daemon of the selected context answers |
 | `docker-engine` | Docker Engine 26 or later with effective API version 1.45 or later |
 | `docker-socket` | The selected context uses a local Unix socket |
-| `docker-runtime` | The runtime (Docker Desktop, OrbStack, Colima, …) and the socket that the managed mounts use |
+| `docker-runtime` | The runtime (Docker Desktop, OrbStack, Colima, …) and the socket that the managed mounts use. Native rootless Docker gets a workspace permission warning. |
 | `compose-version` | Docker Compose 2.35 or later |
 | `compose-flags` | Compose accepts `config --no-env-resolution --no-interpolate` |
 | `compose-subpath` | Compose accepts `volume.subpath` |
