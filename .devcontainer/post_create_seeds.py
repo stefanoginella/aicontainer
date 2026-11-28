@@ -54,6 +54,11 @@ CODEX_ALLOWED_TOPLEVEL = frozenset({
 CODEX_ALLOWED_TABLES = frozenset({
     "features", "notice", "projects", "mcp_servers",
 })
+# Codex supplies these providers even without a model_providers table. Dropping
+# a host override must never silently switch back to a built-in endpoint.
+CODEX_BUILTIN_PROVIDERS = frozenset({
+    "openai", "ollama", "lmstudio", "amazon-bedrock", "amazon-bedrock-runtime",
+})
 
 # OpenCode opencode.json: keys safe to seed from the host. We force `permission`
 # (-> allow, the bypass/autonomous boundary) and `plugin` (-> the shared
@@ -72,6 +77,12 @@ OPENCODE_ALLOWED_KEYS = frozenset({
 # (or an unforwarded "{env:...}" reference) is not written into the sandbox config.
 OPENCODE_SECRET_KEY_HINTS = ("key", "token", "secret", "password")
 
+# OpenCode V1 and V2 use different names for the same OAuth client secret.
+# A whole environment reference carries only a name that the tool resolves
+# inside the sandbox. Never expand it in the host seed sanitizer.
+OAUTH_CLIENT_SECRET_FIELDS = frozenset({"clientsecret", "client_secret"})
+OPENCODE_ENV_REFERENCE = re.compile(r"\{env:[A-Za-z_][A-Za-z0-9_]*\}", re.ASCII)
+
 # Exact names that conventionally carry literal credentials. Apply this across
 # every allowlisted seed subtree, not just known MCP/provider locations: config
 # formats evolve, and preserving an unknown inline secret is worse than making
@@ -82,7 +93,7 @@ INLINE_SECRET_FIELDS = frozenset({
     "env", "environment", "headers", "http_headers",
     "apikey", "api_key", "token", "access_token", "bearer_token",
     "secret", "password", "authorization",
-})
+}) | OAUTH_CLIENT_SECRET_FIELDS
 
 # One registry package, optionally scoped and tagged latest or pinned to a
 # numeric version. Paths, URLs, options and extra server arguments are opaque.
@@ -142,6 +153,9 @@ def _drop_keys_recursive(value: object, blocked: frozenset[str]) -> bool:
     if isinstance(value, dict):
         for key in list(value):
             if isinstance(key, str) and key.lower() in blocked:
+                if (key.lower() in OAUTH_CLIENT_SECRET_FIELDS and isinstance(value[key], str)
+                        and OPENCODE_ENV_REFERENCE.fullmatch(value[key])):
+                    continue
                 del value[key]
                 removed = True
             elif _drop_keys_recursive(value[key], blocked):
@@ -158,6 +172,9 @@ def _seedable_mcp_server(server: object, opencode: bool) -> bool:
     if not isinstance(server, dict):
         return False
     if "command" not in server and "args" not in server:
+        if opencode:
+            return ((server.get("type") == "remote" and isinstance(server.get("url"), str))
+                    or (server.keys() == {"enabled"} and isinstance(server["enabled"], bool)))
         return True  # Remote settings and disabled-server overrides.
     if "url" in server or server.get("type") not in (None, "local" if opencode else "stdio"):
         return False
@@ -184,13 +201,36 @@ def _filter_mcp_servers(seeded: dict, key: str) -> None:
     if not isinstance(servers, dict):
         del seeded[key]
         return
-    kept = {
+    kept = {}
+    skipped = False
+    if key == "mcp":
+        servers = servers.copy()
+        timeout = servers.get("timeout")
+        if (isinstance(timeout, dict) and timeout.keys() <= {"startup", "catalog", "execution"}
+                and all(type(ms) is int and 0 < ms < 2**53 for ms in timeout.values())):
+            kept["timeout"] = servers.pop("timeout")
+        group = servers.get("servers")
+        # In V1 a server can itself be named "servers". Native V2 puts a
+        # map of server objects here, including servers named "command" or
+        # "type". Inspect values rather than reserving those names.
+        if (isinstance(group, dict) and not isinstance(group.get("type"), str)
+                and not isinstance(group.get("enabled"), bool)):
+            del servers["servers"]
+            kept["servers"] = {name: server for name, server in group.items()
+                               if _seedable_mcp_server(server, opencode=True)}
+            skipped = len(kept["servers"]) != len(group)
+            # Native entries win in mixed configs. Removing an unsupported
+            # winner must not activate a shadowed legacy launcher.
+            for name in group:
+                servers.pop(name, None)
+    entries = {
         name: server for name, server in servers.items()
         if _seedable_mcp_server(server, opencode=key == "mcp")
     }
-    if len(kept) != len(servers):
+    if skipped or len(entries) != len(servers):
         log(f"sanitizer: skipped host {key} entries with unsupported launch settings; "
             "configure those servers inside the sandbox")
+    kept.update(entries)
     seeded[key] = kept
 
 
@@ -220,6 +260,55 @@ def _sanitize_claude_seed() -> dict:
     return seeded
 
 
+def _provider_base_url(value: object) -> bool:
+    """Accept a credential-free API root. An arbitrary path can itself be a key."""
+    if not isinstance(value, str):
+        return False
+    match = re.fullmatch(
+        r"(https?)://([A-Za-z0-9.-]+|\[[0-9a-fA-F:]+\])(?::([0-9]{1,5}))?"
+        r"(?:/(?:api|v1|api/v1|openai/v1))?/?", value, re.ASCII,
+    )
+    if not match:
+        return False
+    scheme, host, port = match.groups()
+    return (port is None or 1 <= int(port) <= 65535) and (
+        scheme == "https" or host.lower() in {"localhost", "127.0.0.1", "[::1]"}
+    )
+
+
+def _seedable_codex_provider(provider: object) -> bool:
+    # Unknown fields can select a different transport, supply credentials, or
+    # run an auth command. Never partially import a provider with those fields.
+    fields = {"name", "base_url", "wire_api", "env_key", "requires_openai_auth"}
+    if not isinstance(provider, dict) or not provider.keys() <= fields:
+        return False
+    name = provider.get("name")
+    if not isinstance(name, str) or not name.strip() or not _provider_base_url(provider.get("base_url")):
+        return False
+    if provider.get("wire_api", "responses") != "responses" or provider.get("requires_openai_auth", False) is not False:
+        return False
+    if "env_key" not in provider:
+        return True
+    env_key = provider["env_key"]
+    return isinstance(env_key, str) and bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env_key, re.ASCII))
+
+
+def _seed_codex_provider(host: dict, seeded: dict) -> None:
+    selected = host.get("model_provider", "openai")
+    providers = host.get("model_providers")
+    if not isinstance(selected, str) or not isinstance(providers, dict) or selected not in providers:
+        return
+    provider = providers[selected]
+    if selected not in CODEX_BUILTIN_PROVIDERS and _seedable_codex_provider(provider):
+        seeded["model_providers"] = {selected: provider}
+        return
+
+    log("sanitizer: cannot import the selected Codex provider safely; configure "
+        "model_provider and its model_providers table inside the sandbox")
+    if selected in CODEX_BUILTIN_PROVIDERS:
+        seeded["model_provider"] = "aic-configure-provider-in-sandbox"
+
+
 def _sanitize_codex_seed() -> dict:
     src = RAW_HOST_SEED / "codex-config.toml"
     if not src.is_file() or src.stat().st_size == 0:
@@ -233,6 +322,8 @@ def _sanitize_codex_seed() -> dict:
     seeded: dict = {}
     dropped: list[str] = []
     for key, value in host.items():
+        if key == "model_providers":
+            continue  # Only the selected provider is considered below.
         try:
             json.dumps(value)
         except (TypeError, ValueError):
@@ -252,13 +343,135 @@ def _sanitize_codex_seed() -> dict:
     _filter_mcp_servers(seeded, "mcp_servers")
     if _drop_keys_recursive(seeded, INLINE_SECRET_FIELDS):
         log("sanitizer: dropped literal Codex config credentials")
+    _seed_codex_provider(host, seeded)
     return seeded
+
+
+def _opencode_v2_provider(entry: object) -> dict | None:
+    """Copy only data fields supported by the fixed OpenCode 2 adapters."""
+    adapters = {
+        "@opencode/ai/providers/openai-compatible", "aisdk:@ai-sdk/openai-compatible",
+        "aisdk:@ai-sdk/openai", "aisdk:@ai-sdk/anthropic",
+    }
+    if not isinstance(entry, dict) or not entry.keys() <= {"package", "name", "models", "settings", "env", "headers"}:
+        return None
+    package = entry.get("package")
+    settings = entry.get("settings")
+    if (not isinstance(package, str) or package not in adapters or not isinstance(settings, dict)
+            or not settings.keys() <= {"baseURL", "apiKey"} or not _provider_base_url(settings.get("baseURL"))):
+        return None
+    # The host's headers, env and API key are deliberately never copied. Fixed
+    # package names select bundled adapters, not arbitrary code from the host.
+    result = {"package": package, "settings": {"baseURL": settings["baseURL"]}, "models": {}}
+    plain_name = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._()/:-]{0,127}", re.ASCII)
+    model_id = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}", re.ASCII)
+    if "name" in entry:
+        if not isinstance(entry["name"], str) or not plain_name.fullmatch(entry["name"]):
+            return None
+        result["name"] = entry["name"]
+    models = entry.get("models")
+    if not isinstance(models, dict) or not models:
+        return None
+    for key, model in models.items():
+        if (not model_id.fullmatch(key) or not isinstance(model, dict)
+                or not model.keys() <= {"modelID", "name", "limit"}):
+            return None
+        translated = {}
+        if "name" in model:
+            if not isinstance(model["name"], str) or not plain_name.fullmatch(model["name"]):
+                return None
+            translated["name"] = model["name"]
+        if "modelID" in model:
+            if not isinstance(model["modelID"], str) or not model_id.fullmatch(model["modelID"]):
+                return None
+            translated["modelID"] = model["modelID"]
+        if "limit" in model:
+            limit = model["limit"]
+            if (not isinstance(limit, dict) or not {"context", "output"} <= limit.keys() <= {"input", "context", "output"}
+                    or any(type(n) is not int or n < 0 for n in limit.values())):
+                return None
+            translated["limit"] = limit
+        result["models"][key] = translated
+    return result
+
+
+def _seed_opencode_v2_providers(host: dict, seeded: dict) -> None:
+    native = host.get("providers")
+    if not isinstance(native, dict) or not native:
+        return
+    legacy = seeded.get("provider")
+    providers = {}
+    disabled = []
+    for key, entry in native.items():
+        # Native definitions have precedence, including a refused definition.
+        if isinstance(legacy, dict):
+            legacy.pop(key, None)
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", key, re.ASCII):
+            log("sanitizer: skipped an unsupported OpenCode provider ID; configure it inside the sandbox")
+            continue
+        provider = _opencode_v2_provider(entry)
+        if provider is None:
+            # The ID may also exist in OpenCode's built-in catalog. Disable
+            # that route rather than silently sending requests to another URL.
+            disabled.append(key)
+        else:
+            providers[key] = provider
+    if providers:
+        seeded["providers"] = providers
+    if disabled:
+        seeded.setdefault("disabled_providers", []).extend(disabled)
+        log("sanitizer: disabled unsupported OpenCode provider definitions; configure these providers "
+            "inside the sandbox before selecting their models")
+
+
+def _public_legacy_provider_urls(value: object, *, name_map: bool = False) -> bool:
+    """Check the route for the provider, model overrides and adapter options."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            # In models and variants, the key is a user-selected name. A
+            # model called "api" or "baseURL" is not itself an endpoint.
+            if not name_map and (key in {"api", "endpoint"} or key.lower().endswith("url")):
+                if not _provider_base_url(item):
+                    return False
+            elif not _public_legacy_provider_urls(item, name_map=not name_map and key in {"models", "variants"}):
+                return False
+    elif isinstance(value, list):
+        return all(_public_legacy_provider_urls(item) for item in value)
+    elif isinstance(value, str) and value.lstrip().lower().startswith(("http://", "https://")):
+        # Adapter-specific options can use their own key for the endpoint.
+        return _provider_base_url(value)
+    return True
+
+
+def _filter_opencode_v1_providers(host: dict, seeded: dict) -> None:
+    providers = seeded.get("provider")
+    if not isinstance(providers, dict):
+        seeded.pop("provider", None)
+        return
+    native = host.get("providers")
+    aliases = {"azure-cognitive-services": "azure", "google-vertex-anthropic": "google-vertex"}
+    rejected = False
+    for key, entry in list(providers.items()):
+        canonical = aliases.get(key, key)
+        if isinstance(native, dict) and canonical in native:
+            # Native V2 definitions win even when their V1 name was different.
+            del providers[key]
+        elif not isinstance(entry, dict) or not _public_legacy_provider_urls(entry):
+            del providers[key]
+            rejected = True
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", canonical, re.ASCII):
+                disabled = seeded.setdefault("disabled_providers", [])
+                if canonical not in disabled:
+                    disabled.append(canonical)
+    if rejected:
+        log("sanitizer: skipped a legacy OpenCode provider with an unsupported endpoint; "
+            "configure it inside the sandbox")
 
 
 def _sanitize_opencode_seed() -> dict:
     host = _read_json_object(RAW_HOST_SEED / "opencode.json", "OpenCode config")
     seeded = {k: v for k, v in host.items() if k in OPENCODE_ALLOWED_KEYS}
-    dropped = sorted(k for k in host if k not in OPENCODE_ALLOWED_KEYS and k != "$schema")
+    dropped = sorted(k for k in host if k not in OPENCODE_ALLOWED_KEYS and k not in ("$schema", "providers"))
     if dropped:
         log(f"sanitizer: dropped OpenCode config keys {dropped}")
     _filter_mcp_servers(seeded, "mcp")
@@ -267,6 +480,8 @@ def _sanitize_opencode_seed() -> dict:
     provider = seeded.get("provider")
     if isinstance(provider, dict) and _scrub_provider_secrets(provider):
         log("sanitizer: stripped inline OpenCode provider secret(s)")
+    _filter_opencode_v1_providers(host, seeded)
+    _seed_opencode_v2_providers(host, seeded)
     return seeded
 
 

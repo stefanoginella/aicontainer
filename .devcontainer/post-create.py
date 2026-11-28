@@ -90,6 +90,15 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["sanitize-seeds"]:
         from aic_post_create.post_create_seeds import sanitize_seeds
         raise SystemExit(sanitize_seeds())
+    if sys.argv[1:2] == ["opencode"] or (len(sys.argv) == 3 and sys.argv[1] == "opencode-auth" and sys.argv[2].isdigit()):
+        from aic_post_create.post_create_opencode_auth import launch_opencode, opencode_auth_main
+        try:
+            if sys.argv[1] == "opencode":
+                raise SystemExit(launch_opencode(sys.argv[2:]))
+            raise SystemExit(opencode_auth_main(int(sys.argv[2])))
+        except (OSError, RuntimeError) as error:
+            print(f"[opencode] {error}", file=sys.stderr)
+            raise SystemExit(1)
     if sys.argv[1:] == ["auth-sync"]:
         from aic_post_create.post_create_auth_sync import auth_sync_main
         raise SystemExit(auth_sync_main())

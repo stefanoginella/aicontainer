@@ -1,71 +1,39 @@
-// =============================================================================
-// aicontainer OpenCode guardrail — thin shim over the shared PreToolUse hook
-// =============================================================================
-// Root-owned, baked into the image at /etc/aic/hooks/opencode-guardrail.js and
-// referenced from the generated ~/.config/opencode/opencode.json via
-// `"plugin": ["/etc/aic/hooks/opencode-guardrail.js"]` (the plugin: config key
-// accepts absolute local paths). This is OpenCode's slice of the SAME guardrail
-// Claude Code and Codex use: it translates OpenCode's
-// tool.execute.before(input, output) into the JSON that
-// /etc/aic/hooks/pre-tool-use.sh reads on stdin, so all three tools share ONE
-// source of truth (the .env / curl|sh / self-protection rules live only in that
-// script). Exit 2 from the script == block; we surface its stderr by throwing,
-// which OpenCode reports back to the model.
-//
-// Dependency-free on purpose — node builtins only (no npm imports): the plugin
-// dir is not an npm project and the image quarantines npm. Runs under OpenCode's
-// Bun runtime, which supports node:child_process.
-//
-// Defense-in-depth, not the primary boundary (that's container isolation + the
-// socket-proxy + RO mounts). Loading is what matters: it fires even with
-// `permission: {"*": "allow"}` because OpenCode runs plugin hooks regardless of
-// the permission gate.
+// OpenCode 2 calls this root-managed plugin before it executes a tool.
+// The shared shell hook owns the guardrail rules used by all three AI tools.
 import { spawnSync } from "node:child_process"
+import { resolve } from "node:path"
 
 const HOOK = "/etc/aic/hooks/pre-tool-use.sh"
+const NAMES = new Map([
+  ["read", "Read"], ["edit", "Edit"], ["write", "Write"],
+  ["grep", "Grep"], ["glob", "Glob"], ["shell", "Bash"],
+])
 
-// OpenCode tool name (lowercase) -> the capitalized tool_name that
-// pre-tool-use.sh dispatches on (its `case "$tool"`). Tools not in this map are
-// passed through untouched (webfetch, list, task, etc. — same scope as the
-// Claude/Codex matcher, which only covers Bash/Read/Edit/Write/Grep/Glob).
-const NAME = {
-  read: "Read",
-  edit: "Edit",
-  write: "Write",
-  bash: "Bash",
-  grep: "Grep",
-  glob: "Glob",
+function check(toolName, toolInput) {
+  const result = spawnSync(HOOK, {
+    input: JSON.stringify({ tool_name: toolName, tool_input: toolInput }),
+    encoding: "utf8",
+    timeout: 30000,
+  })
+  if (result.status === 2) throw new Error(result.stderr.trim() || "blocked by aicontainer guardrail")
+  if (result.status !== 0) throw new Error("aicontainer could not apply the tool guardrail")
 }
 
-export const AicGuardrail = async () => ({
-  "tool.execute.before": async (input, output) => {
-    const toolName = NAME[input?.tool]
-    if (!toolName) return
-
-    // Map OpenCode's args to the fields the shared script reads:
-    //   bash       -> .tool_input.command
-    //   read/edit/write -> .tool_input.file_path  (OpenCode: args.filePath)
-    //   grep/glob  -> .tool_input.path            (the search root, mirrors
-    //                 Claude's Grep/Glob handling — a path at a secret file)
-    const a = (output && output.args) || {}
-    const toolInput = {}
-    if (typeof a.command === "string") toolInput.command = a.command
-    if (typeof a.filePath === "string") toolInput.file_path = a.filePath
-    if (typeof a.path === "string") toolInput.path = a.path
-
-    const event = JSON.stringify({ tool_name: toolName, tool_input: toolInput })
-    const res = spawnSync(HOOK, {
-      input: event,
-      encoding: "utf8",
-      timeout: 30000,
+export default {
+  id: "aic-guardrail",
+  async setup(ctx) {
+    await ctx.tool.hook("execute.before", ({ tool, input }) => {
+      if (tool === "patch") {
+        // V2 offers patch in place of edit/write to some models. Check each
+        // affected path, including the destination when a file moves.
+        const paths = input.patchText.matchAll(/^\*\*\* (?:Add File|Delete File|Update File|Move to): (.+)$/gm)
+        for (const [, path] of paths) check("Edit", { file_path: resolve(ctx.location.directory, path.trim()) })
+        return
+      }
+      const name = NAMES.get(tool)
+      if (!name) return
+      const target = typeof input.path === "string" ? resolve(ctx.location.directory, input.path) : undefined
+      check(name, { command: input.command, file_path: target, path: target })
     })
-
-    // Fail-open only if the script genuinely could not run (missing/unexecutable
-    // — a build bug the smoke tests catch, not a runtime threat). A clean exit 2
-    // is the block signal; anything else (0, or a non-2 error) allows.
-    if (res && res.status === 2) {
-      const msg = (res.stderr || "blocked by aicontainer guardrail").trim()
-      throw new Error(msg)
-    }
   },
-})
+}

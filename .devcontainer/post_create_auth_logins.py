@@ -4,6 +4,8 @@ credential bridge.
 See "Rules for gh and npm login entries" in docs/contributing/seeds-and-auth.md.
 """
 
+import hashlib
+import json
 import re
 
 # npm registry login: `//<host>[:port][/path]/:<key>=<value>` with only the
@@ -195,3 +197,46 @@ def _canonical_login(fmt: str, raw: bytes) -> bytes | None:
         ).encode()
     hosts = _gh_hosts_logins(text)
     return None if hosts is None else _render_gh_hosts(hosts).encode()
+
+
+OPENCODE_PROVIDER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", re.ASCII)
+
+
+def opencode_value(value: object, *, legacy: bool) -> dict | None:
+    """Return a V2 key or OAuth value. Only fixed data fields cross projects."""
+    if not isinstance(value, dict):
+        return None
+    kind = value.get("type")
+    if kind == ("api" if legacy else "key"):
+        if value.keys() == {"type", "key"} and isinstance(value["key"], str) and value["key"]:
+            return {"type": "key", "key": value["key"]}
+        return None
+    if kind != "oauth":
+        return None
+    allowed = {"type", "refresh", "access", "expires", "methodID"}
+    if not value.keys() <= allowed | ({"accountId"} if legacy else {"metadata"}):
+        return None
+    if not all(isinstance(value.get(key), str) and value[key] for key in ("refresh", "access")):
+        return None
+    if type(value.get("expires")) is not int:
+        return None
+    method = value.get("methodID", "oauth")
+    if not isinstance(method, str) or not OPENCODE_PROVIDER.fullmatch(method):
+        return None
+    result = {key: value[key] for key in ("type", "refresh", "access", "expires")}
+    result["methodID"] = method
+    metadata = ({"accountId": value["accountId"]} if "accountId" in value else {}) if legacy else value.get("metadata", {})
+    if not isinstance(metadata, dict) or metadata.keys() - {"accountId"}:
+        return None
+    if metadata:
+        account = metadata["accountId"]
+        if not isinstance(account, str) or not OPENCODE_PROVIDER.fullmatch(account):
+            return None
+        result["metadata"] = {"accountId": account}
+    return result
+
+
+def member_digest(value: object) -> str | None:
+    if value is None:
+        return None
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()

@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .post_create_auth_logins import _canonical_login, _merge_npmrc
+from .post_create_auth_logins import OPENCODE_PROVIDER, _canonical_login, _merge_npmrc, member_digest, opencode_value
 
 # ---------------------------------------------------------------------------
 # Credential-only synchronization sidecar
@@ -48,6 +48,10 @@ AUTH_SYNC_SPECS = (
     ("GitHub CLI", "gh", "gh", "hosts.yml", "gh-hosts"),
     ("npm", "npm", "npm", "npmrc", "npmrc"),
 )
+# Project-local acknowledgements let a CLI logout survive an immediate stop.
+# They contain fingerprints only and never cross into the shared volume.
+OPENCODE_RECEIPT = ".aic-v2-auth-receipt.json"
+OPENCODE_PENDING = ".aic-v2-auth-pending.json"
 _AUTH_SYNC_WARNED: set[tuple[str, str]] = set()
 
 
@@ -401,6 +405,61 @@ def _unsettled(*states: _CredentialState) -> bool:
     )
 
 
+def _opencode_pending(pair: _CredentialPair, shared: _CredentialState, logout: str) -> bool:
+    """Apply a durable compare-and-swap request from the project adapter.
+
+    A pending logout or login is retried even if Docker stopped both services
+    between the native command and the bridge poll. A newer global decision
+    wins on a conflict, including a newer logout of a previously seen token.
+    """
+    pending = _read_credential(pair.local_fd, OPENCODE_PENDING, "OpenCode sync intent")
+    if pending.kind != "valid":
+        return False
+    request = json.loads(pending.payload)
+    local = pair.local
+    if shared.kind == "invalid" or local.kind == "invalid":
+        return False
+    merged = json.loads(shared.payload) if shared.kind == "valid" else {}
+    project = json.loads(local.payload) if local.kind == "valid" else {}
+    changes = request.get("changes")
+    allow = not logout or request.get("expected") == ["logout", logout]
+    if allow and isinstance(changes, dict):
+        for provider, change in changes.items():
+            if (not OPENCODE_PROVIDER.fullmatch(provider) or provider.startswith("mcp_")
+                    or not isinstance(change, list) or len(change) != 2):
+                continue
+            before, after = change
+            value = project.get(provider)
+            # A newer change to this provider wins. Independent providers merge.
+            if member_digest(merged.get(provider)) != before or member_digest(value) != after:
+                continue
+            if value is None:
+                merged.pop(provider, None)
+            elif opencode_value(value, legacy=True) is not None:
+                merged[provider] = value
+    else:
+        if logout:
+            merged = {}
+    payload = json.dumps(merged, sort_keys=True).encode()
+    if len(payload) > AUTH_SYNC_MAX_BYTES:
+        raise OSError("merged OpenCode credentials exceed the bridge limit")
+    if merged:
+        if shared.payload != payload:
+            pair._write(pair.global_fd, payload, "project -> global")
+        if logout:
+            os.unlink(pair.logout_file, dir_fd=pair.global_fd)
+            os.fsync(pair.global_fd)
+        if local.payload != payload:
+            pair._write(pair.local_fd, payload, "global -> project")
+    else:
+        if shared.kind != "absent" or not logout:
+            pair.clear_global()
+        if local.kind != "absent":
+            pair.clear_project()
+    _delete_credential(pair.local_fd, OPENCODE_PENDING, "OpenCode sync intent")
+    return True
+
+
 def _sync_credential_pair(
     tool: str,
     global_dir: str,
@@ -415,6 +474,14 @@ def _sync_credential_pair(
     local_fd = _open_auth_directory(local_path)
     lock_fd = -1
     try:
+        opencode = global_dir == "opencode" and filename == "auth.json"
+        if opencode:
+            # Serialize with the V2 adapter's project-local read/merge/rename.
+            # A busy project must never hold a shared lock or stall another tool.
+            try:
+                fcntl.flock(local_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
         lock_fd = _open_auth_lock(global_fd)
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
         global_label = f"global {tool} {filename}"
@@ -432,7 +499,9 @@ def _sync_credential_pair(
             # Also record a deletion first observed on the shared side.
             pair.clear_global()
             logout = pair.logout_id()
-        if logout:
+        if opencode and _opencode_pending(pair, global_state, logout):
+            pass  # This cycle already reconciled both copies under the locks.
+        elif logout:
             # Only a bridge that already observed this logout AND a clean
             # project can publish a new login. Clear any old project copy on
             # cold start, even if another tool touched its mtime.
@@ -458,6 +527,11 @@ def _sync_credential_pair(
         logout = pair.logout_id()
         global_fingerprint = ("logout", logout) if logout else global_state.fingerprint
         states[key] = (global_fingerprint, local_state.fingerprint)
+        if opencode:
+            receipt = json.dumps({"global": global_fingerprint, "local": local_state.fingerprint}).encode()
+            old = _read_credential(local_fd, OPENCODE_RECEIPT, "OpenCode sync acknowledgement")
+            if old.payload != receipt:
+                _atomic_write_credential(local_fd, OPENCODE_RECEIPT, receipt)
     finally:
         if lock_fd >= 0:
             try:

@@ -22,6 +22,9 @@ CODEX_HOME = TOOL_HOMES / "codex"
 # global auth volume by the dedicated sidecar.
 OPENCODE_CONFIG_DIR = TOOL_HOMES / "opencode-config"
 OPENCODE_DATA_DIR = TOOL_HOMES / "opencode-data"
+# Both the launcher and the unattended updater use this one image-local binary.
+OPENCODE_RUNTIME_HOME = Path("/home/vscode/.local/share/aic-tools/opencode")
+OPENCODE_BINARY = OPENCODE_RUNTIME_HOME / ".opencode" / "bin" / "opencode"
 # ~/.config/gh and ~/.config/npm are image-baked symlinks to these homes.
 GH_HOME = TOOL_HOMES / "gh"
 NPM_HOME = TOOL_HOMES / "npm"
@@ -45,6 +48,17 @@ KNOWN_TOOLS = frozenset({"claude-code", "codex", "opencode"})
 ENABLED_TOOLS = frozenset(
     t.strip() for t in os.environ.get("AIC_TOOLS", "claude-code,codex,opencode").split(",") if t.strip()
 ) or KNOWN_TOOLS
+
+
+def opencode_update_environment(env: dict[str, str]) -> dict[str, str]:
+    """Use the same install destination for manual and post-create upgrades."""
+    # The curl installer writes to HOME/.opencode/bin. Its lookup, rc files,
+    # config and SQLite paths must stay outside the normal project tool home.
+    result = {k: v for k, v in env.items() if not k.startswith(("OPENCODE_", "XDG_"))}
+    result.update(HOME=str(OPENCODE_RUNTIME_HOME),
+                  PATH=f"{OPENCODE_BINARY.parent}:{env.get('PATH', os.defpath)}",
+                  ZDOTDIR=str(OPENCODE_RUNTIME_HOME))
+    return result
 
 
 def log(msg: str) -> None:

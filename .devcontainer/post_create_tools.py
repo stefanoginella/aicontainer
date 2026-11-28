@@ -21,21 +21,23 @@ from .post_create_claude_reset import (
 from .post_create_common import (
     CLAUDE_HOME,
     CODEX_HOME,
-    ENABLED_TOOLS,
     GH_HOME,
     HOME,
     HOST_SEED_CLAUDE,
     HOST_SEED_CODEX,
     HOST_SEED_OPENCODE,
     NPM_HOME,
+    OPENCODE_BINARY,
     OPENCODE_CONFIG_DIR,
     OPENCODE_DATA_DIR,
+    OPENCODE_RUNTIME_HOME,
     _ensure_tool_home,
     _load_sanitized_seed,
     _remove_managed_name,
     _replace_managed_file,
     _reset_managed_files,
     _safe_write_text,
+    opencode_update_environment,
     log,
 )
 from .post_create_container import FIREWALL_ENABLE_MARKER
@@ -201,7 +203,7 @@ def load_host_opencode_config() -> dict:
 
 
 def setup_opencode() -> None:
-    """Configure OpenCode preferences. permission=allow and the shared
+    """Configure OpenCode 2 preferences. The autonomous permissions and shared
     guardrail plugin are enforced separately by /etc/opencode/opencode.json,
     OpenCode's highest-precedence root-managed configuration.
 
@@ -212,8 +214,19 @@ def setup_opencode() -> None:
     cfg = load_host_opencode_config()
     # Force the sandbox boundary regardless of what the host had.
     cfg["$schema"] = "https://opencode.ai/config.json"
-    cfg["permission"] = {"*": "allow"}
-    cfg["plugin"] = ["/etc/aic/hooks/opencode-guardrail.js"]
+    cfg["permissions"] = [{"action": "*", "resource": "*", "effect": "allow"}]
+    cfg["plugins"] = ["/etc/aic/opencode-guardrail"]
+
+    # V2's separate terminal settings can register startup plugins. Replace
+    # cli.json on each create so neither a stale plugin nor the first-run
+    # import of a previous session's tui.json controls the next terminal.
+    client = {}
+    theme = cfg.pop("theme", None)
+    if isinstance(theme, str):
+        client["theme"] = {"name": theme}
+    keybinds = cfg.pop("keybinds", None)
+    if isinstance(keybinds, dict):
+        client["keybinds"] = keybinds
 
     _ensure_tool_home(OPENCODE_CONFIG_DIR)
     config_json = OPENCODE_CONFIG_DIR / "opencode.json"
@@ -230,6 +243,7 @@ def setup_opencode() -> None:
         lambda: ensure_sandbox_memory(OPENCODE_CONFIG_DIR / "AGENTS.md"),
         lambda: _remove_managed_name(OPENCODE_CONFIG_DIR / "config.json"),
         lambda: _remove_managed_name(OPENCODE_CONFIG_DIR / "opencode.jsonc"),
+        lambda: _replace_managed_file(OPENCODE_CONFIG_DIR / "cli.json", json.dumps(client, indent=2) + "\n"),
         write_config,
     )
 
@@ -260,11 +274,11 @@ def setup_cli_homes() -> None:
 
 
 def _refresh_command(
-    name: str, cmd: list[str], timeout: int, env: dict[str, str]
+    name: str, cmd: list[str], timeout: int, env: dict[str, str], *, cwd: Path | None = None
 ) -> None:
     """Run one fail-soft native tool updater."""
     try:
-        subprocess.run(cmd, check=True, timeout=timeout, env=env)
+        subprocess.run(cmd, check=True, timeout=timeout, env=env, cwd=cwd)
         log(f"{name} refreshed to latest")
     except (subprocess.SubprocessError, OSError) as error:
         log(f"{name} refresh skipped ({error}); keeping baked version")
@@ -323,22 +337,19 @@ def _keep_baked_behind_firewall(name: str) -> None:
         "the firewall off, or update the image, to get a newer one")
 
 
-def refresh_ai_tools() -> None:
-    """Float Claude Code, Codex and OpenCode to their latest release on every
-    container (re)create. The image bakes a working copy of each (Dockerfile) as
+def refresh_ai_tools(ready_tools: set[str]) -> None:
+    """Update selected tools whose managed settings reset succeeded during
+    this create. The image bakes a working copy of each (Dockerfile) as
     an offline floor; this updates them in place when there is network.
     Fail-soft: an offline or failed update is logged and the baked version is
     kept rather than blocking the container from coming up. Gated on AIC_TOOLS;
     set AIC_FREEZE_TOOLS=1 (e.g. in docker-compose.override.yml) to pin the baked
     versions for a reproducible sandbox.
 
-    Claude/Codex live in ~/.local/bin and OpenCode in ~/.opencode/bin, both of
-    which we force onto PATH for the updaters. Codex's standalone package lives
-    in a separate rootfs directory, not the per-project CODEX_HOME; supplying
-    the documented unattended-installer variables only to its updater preserves
-    that split.
-    (`opencode upgrade` replaces the binary in place and was installed with
-    --no-modify-path.)
+    The Codex and OpenCode packages live on this container's rootfs, separately
+    from their per-project state. Run OpenCode's curl-method updater in the
+    same private HOME as its installer. It replaces the native binary there.
+    The user-facing launcher stays on the public PATH.
 
     The updaters run in parallel: each one writes only its own binary and
     package directory, so the wait is the slowest updater, not the sum of
@@ -350,16 +361,16 @@ def refresh_ai_tools() -> None:
     releases.openai.com for Codex (chatgpt.com/codex/install.sh redirects
     there). They would wait for their time limits (about 90 s) and fail. Do
     not add these hosts to the default allowlist for an update. OpenCode still
-    upgrades: `opencode upgrade` uses opencode.ai, which OpenCode needs to
-    run, and GitHub hosts of the default allowlist (raw, API, releases)."""
+    upgrades: the V2 installer uses opencode.ai and the npm registry. Both
+    hosts are on the default allowlist."""
     freeze = os.environ.get("AIC_FREEZE_TOOLS", "").strip().lower()
     if freeze not in ("", "0", "false", "no"):
-        log("AIC_FREEZE_TOOLS set — keeping the baked Claude/Codex versions")
+        log("AIC_FREEZE_TOOLS set — keeping the baked tool versions")
         return
     firewall = _firewall_declared()
     env = {**os.environ, "PATH": f"{HOME / '.local' / 'bin'}:{HOME / '.opencode' / 'bin'}:{os.environ.get('PATH', '')}"}
     updaters = []
-    if "claude-code" in ENABLED_TOOLS:
+    if "claude-code" in ready_tools:
         # Claude's native updater records its install method in this ordinary
         # per-project state file. Seed only a missing file so a brand-new
         # project does not emit a migration warning before self-healing.
@@ -379,9 +390,9 @@ def refresh_ai_tools() -> None:
             _keep_baked_behind_firewall("claude")
         else:
             updaters.append(lambda: _refresh_command("claude", ["claude", "update"], 180, env))
-    if "codex" in ENABLED_TOOLS and firewall:
+    if "codex" in ready_tools and firewall:
         _keep_baked_behind_firewall("codex")
-    elif "codex" in ENABLED_TOOLS:
+    elif "codex" in ready_tools:
         codex_update_env = {
             **env,
             "CODEX_NON_INTERACTIVE": "1",
@@ -389,8 +400,11 @@ def refresh_ai_tools() -> None:
             "CODEX_INSTALL_DIR": str(HOME / ".local" / "bin"),
         }
         updaters.append(lambda: _refresh_codex(codex_update_env))
-    if "opencode" in ENABLED_TOOLS:
-        updaters.append(lambda: _refresh_command("opencode", ["opencode", "upgrade"], 300, env))
+    if "opencode" in ready_tools:
+        updaters.append(lambda: _refresh_command(
+            "opencode", [str(OPENCODE_BINARY), "upgrade", "--method", "curl"], 300,
+            opencode_update_environment(env), cwd=OPENCODE_RUNTIME_HOME,
+        ))
     if not updaters:
         return
     with ThreadPoolExecutor(max_workers=len(updaters)) as pool:
