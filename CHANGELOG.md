@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Release checks can start the native rootless Docker workspace test.**
+  The v0.16.0 release stopped before publication. Before upgrading from
+  v0.15.0, follow the [v0.16.0 migration notes](https://github.com/stefanoginella/aicontainer/blob/v0.16.0/CHANGELOG.md#0160---2026-11-28).
+
 ## [0.16.0] - 2026-11-28
 
 ### Changed
