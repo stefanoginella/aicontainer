@@ -18,6 +18,9 @@ The pinned image is only the baseline below these updates. The three updates
 run at the same time. They start after your Git identity and settings are in
 place.
 
+If a tool's settings reset fails, aic skips that tool's update. The other
+tools can still update. Fix the reported setup error and run `aic rebuild`.
+
 ```bash
 aic rebuild   # in a project: recreate the container → all enabled CLIs update to latest
 ```

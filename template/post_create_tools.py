@@ -21,7 +21,6 @@ from .post_create_claude_reset import (
 from .post_create_common import (
     CLAUDE_HOME,
     CODEX_HOME,
-    ENABLED_TOOLS,
     GH_HOME,
     HOME,
     HOST_SEED_CLAUDE,
@@ -323,9 +322,9 @@ def _keep_baked_behind_firewall(name: str) -> None:
         "the firewall off, or update the image, to get a newer one")
 
 
-def refresh_ai_tools() -> None:
-    """Float Claude Code, Codex and OpenCode to their latest release on every
-    container (re)create. The image bakes a working copy of each (Dockerfile) as
+def refresh_ai_tools(ready_tools: set[str]) -> None:
+    """Update selected tools whose managed settings reset succeeded during
+    this create. The image bakes a working copy of each (Dockerfile) as
     an offline floor; this updates them in place when there is network.
     Fail-soft: an offline or failed update is logged and the baked version is
     kept rather than blocking the container from coming up. Gated on AIC_TOOLS;
@@ -359,7 +358,7 @@ def refresh_ai_tools() -> None:
     firewall = _firewall_declared()
     env = {**os.environ, "PATH": f"{HOME / '.local' / 'bin'}:{HOME / '.opencode' / 'bin'}:{os.environ.get('PATH', '')}"}
     updaters = []
-    if "claude-code" in ENABLED_TOOLS:
+    if "claude-code" in ready_tools:
         # Claude's native updater records its install method in this ordinary
         # per-project state file. Seed only a missing file so a brand-new
         # project does not emit a migration warning before self-healing.
@@ -379,9 +378,9 @@ def refresh_ai_tools() -> None:
             _keep_baked_behind_firewall("claude")
         else:
             updaters.append(lambda: _refresh_command("claude", ["claude", "update"], 180, env))
-    if "codex" in ENABLED_TOOLS and firewall:
+    if "codex" in ready_tools and firewall:
         _keep_baked_behind_firewall("codex")
-    elif "codex" in ENABLED_TOOLS:
+    elif "codex" in ready_tools:
         codex_update_env = {
             **env,
             "CODEX_NON_INTERACTIVE": "1",
@@ -389,7 +388,7 @@ def refresh_ai_tools() -> None:
             "CODEX_INSTALL_DIR": str(HOME / ".local" / "bin"),
         }
         updaters.append(lambda: _refresh_codex(codex_update_env))
-    if "opencode" in ENABLED_TOOLS:
+    if "opencode" in ready_tools:
         updaters.append(lambda: _refresh_command("opencode", ["opencode", "upgrade"], 300, env))
     if not updaters:
         return

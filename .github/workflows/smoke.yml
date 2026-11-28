@@ -157,10 +157,45 @@ jobs:
           JSON
           mkdir -p "$HOME/.codex"
           cat > "$HOME/.codex/config.toml" <<'TOML'
+          model_provider = "aic-smoke-provider"
+          [model_providers.aic-smoke-provider]
+          name = "Smoke fixture"
+          base_url = "https://aic-provider.example.test/v1"
+          env_key = "AIC_FIXTURE_MODEL_KEY"
+          [model_providers.unused]
+          experimental_bearer_token = "AIC_SMOKE_PROVIDER_SENTINEL"
           [mcp_servers.aicArgvFixture]
           command = "npx"
           args = ["-y", "@example/aic-smoke", "--api-key", "AIC_SMOKE_ARG_SENTINEL"]
           TOML
+          mkdir -p "$HOME/.config/opencode"
+          cat > "$HOME/.config/opencode/opencode.json" <<'JSON'
+          {
+            "model": "aic-smoke-provider/coder",
+            "providers": {
+              "aic-smoke-provider": {
+                "package": "@opencode/ai/providers/openai-compatible",
+                "settings": {
+                  "baseURL": "https://opencode-provider.example.test/v1",
+                  "apiKey": "AIC_SMOKE_OPENCODE_PROVIDER_SECRET"
+                },
+                "models": { "coder": { "name": "Fixture model", "modelID": "sandbox-coder" } }
+              }
+            },
+            "mcp": {
+              "aicOauthFixture": {
+                "type": "remote",
+                "enabled": false,
+                "url": "https://example.test/mcp",
+                "oauth": { "clientId": "aic-smoke-public-client", "clientSecret": "AIC_SMOKE_OAUTH_SENTINEL" }
+              },
+              "servers": {
+                "aicV2Local": {"type": "local", "disabled": true, "command": ["npx", "@example/aic-smoke"]},
+                "aicV2ExtraArg": {"type": "local", "disabled": true, "command": ["npx", "@example/aic-smoke", "AIC_SMOKE_V2_ARG_SENTINEL"]}
+              }
+            }
+          }
+          JSON
           cd /tmp/proj && git init -q
           AIC_HOME="$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/aic" init --build --force
       - name: Bring up the devcontainer (project code needs exact trust first)
@@ -177,6 +212,9 @@ jobs:
             || { echo "FAIL: direct start did not name the untrusted project code"; echo "$out"; exit 1; }
           [ -z "$(docker ps -aq --filter label=com.docker.compose.service=devcontainer)" ] \
             || { echo "FAIL: a refused start still created the devcontainer"; exit 1; }
+          # A fresh clone starts without the gitignored runtime file. One
+          # approval must cover the following direct Dev Containers start.
+          rm .devcontainer/.env
           AIC_HOME="$GITHUB_WORKSPACE" python3 -I -c '
           import os, pty, select, sys, time
           pid, fd = pty.fork()
@@ -377,6 +415,15 @@ jobs:
                 echo "FAIL: a host command or credential crossed the sanitizer in $file"; exit 1
               fi
             done
+            for file in /host-seed/opencode.json "$HOME/.config/opencode/opencode.json"; do
+              grep -Fq "aic-smoke-public-client" "$file" || { echo "FAIL: OpenCode OAuth client ID missing from $file"; exit 1; }
+              if grep -Eq "aicV2ExtraArg|AIC_SMOKE_V2_ARG_SENTINEL" "$file"; then
+                echo "FAIL: OpenCode V2 launcher with extra arguments crossed the sanitizer in $file"; exit 1
+              fi
+              if grep -Eq "AIC_SMOKE_OAUTH_SENTINEL|AIC_SMOKE_OPENCODE_PROVIDER_SECRET" "$file"; then
+                echo "FAIL: an OpenCode host credential crossed the sanitizer in $file"; exit 1
+              fi
+            done
             grep -q "\"model\"" "$HOME/.claude/settings.json" \
               || { echo "FAIL: allowlisted host preference was not seeded"; exit 1; }
             out=$(/usr/local/bin/aic-statusline </dev/null)
@@ -384,11 +431,27 @@ jobs:
               || { echo "FAIL: launcher rendered \"$out\""; exit 1; }
             echo "OK: personal statusline is root-locked, launcher-run, and wired into Claude Code"
           '
+          devcontainer exec --workspace-folder . opencode debug config \
+            | jq -e '.mcp.aicV2Local.enabled == false and .mcp.aicV2Local.command == ["npx", "@example/aic-smoke"]
+                and .model == "aic-smoke-provider/coder"
+                and .provider["aic-smoke-provider"].npm == "@ai-sdk/openai-compatible"
+                and .provider["aic-smoke-provider"].options.baseURL == "https://opencode-provider.example.test/v1"
+                and .provider["aic-smoke-provider"].models.coder.id == "sandbox-coder"
+                and (.provider["aic-smoke-provider"].options | has("apiKey") | not)' >/dev/null
       - name: Smoke test - AI CLIs resolve (Codex is standalone, not npm)
         working-directory: /tmp/proj
         run: |
           devcontainer exec --workspace-folder . claude --version
           devcontainer exec --workspace-folder . codex --version
+          devcontainer exec --workspace-folder . sh -ec '
+            for file in /host-seed/codex.json "$HOME/.codex/config.toml"; do
+              grep -Fq "https://aic-provider.example.test/v1" "$file"
+              if grep -Fq "AIC_SMOKE_PROVIDER_SENTINEL" "$file"; then
+                echo "FAIL: an unselected provider credential reached the sandbox" >&2; exit 1
+              fi
+            done
+            codex features list >/dev/null
+          '
           devcontainer exec --workspace-folder . opencode --version
           devcontainer exec --workspace-folder . gh --version
           devcontainer exec --workspace-folder . uv --version
@@ -435,6 +498,25 @@ jobs:
             [ "$(stat -c %U:%a /etc/aic/shell/zsh/.zshrc)" = "root:444" ] || { echo "managed .zshrc lock changed during refresh"; exit 1; }
             echo "OK: claude + codex + opencode refresh cleanly with rc files locked"
           '
+          # A read-only tool home makes its managed reset fail. Run the baked
+          # dispatcher on a disposable filesystem, with an inert Claude binary
+          # that records whether the updater reached it.
+          cid=$(docker ps -q --filter "label=devcontainer.local_folder=$PWD" \
+            --filter label=com.docker.compose.service=devcontainer)
+          image=$(docker inspect --format '{{.Image}}' "$cid")
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --user vscode --tmpfs /tmp \
+            --tmpfs /home/vscode/.local/bin:rw,exec,mode=1777 \
+            -e AIC_TOOLS=claude-code -e AIC_FREEZE_TOOLS=0 \
+            --entrypoint /bin/sh "$image" -ec '
+              printf "#!/bin/sh\ntouch /tmp/claude-update-called\n" > "$HOME/.local/bin/claude"
+              chmod +x "$HOME/.local/bin/claude"
+              rc=0
+              /usr/bin/python3 -I /opt/post-create.py > /tmp/post-create.log 2>&1 || rc=$?
+              test "$rc" = 1
+              grep -F "skipping claude-code update: setup_claude failed" /tmp/post-create.log
+              test ! -e /tmp/claude-update-called
+            '
       - name: Smoke test - socket-proxy exposes only ping/version by default
         working-directory: /tmp/proj
         run: |
@@ -462,6 +544,14 @@ jobs:
           [ "$out" = "403" ]  || { echo "expected 403 from socket-proxy /containers/create (POST should be off by default), got $out"; exit 1; }
           [ "$out2" = "403" ] || { echo "expected 403 from socket-proxy /build (BUILD should be off by default), got $out2"; exit 1; }
           echo "OK: only ping/version are exposed by default (reads/EXEC/POST/BUILD all blocked)"
+          # Sync changes the desired mode on disk while this proxy keeps its
+          # original flags. Preflight must describe the proxy that is running.
+          "$GITHUB_WORKSPACE/aic" sync --docker-read >/dev/null
+          report=$("$GITHUB_WORKSPACE/aic" preflight)
+          grep -Fq 'configured mode: ro' <<<"$report"
+          grep -Fq 'running socket-proxy flags: none' <<<"$report"
+          grep -Fq "pending 'aic rebuild'" <<<"$report"
+          "$GITHUB_WORKSPACE/aic" sync --no-docker >/dev/null
 
       - name: Smoke test - cloud metadata / link-local egress is blocked
         working-directory: /tmp/proj
@@ -1813,6 +1903,17 @@ jobs:
           grep -q "ghcr.io/stefanoginella/aicontainer:${cur}" .devcontainer/Dockerfile.project \
             || { echo "FAIL: --bump-base did not rewrite FROM to ${cur}"; cat .devcontainer/Dockerfile.project; exit 1; }
           grep -Fxq 'FROM ghcr.io/stefanoginella/aicontainer:v0.0.1' .devcontainer/Dockerfile.project && { echo "FAIL: stale tag still present"; exit 1; }
+          # Only the final stage should advance, even when one literal tag is
+          # a prefix of the other or the builder already has the target tag.
+          repo=ghcr.io/stefanoginella/aicontainer
+          for builder in "$cur" v0.0.1; do
+            printf 'FROM %s:%s AS builder\nFROM %s:v0.0.11 AS final\n' "$repo" "$builder" "$repo" > .devcontainer/Dockerfile.project
+            out=$("$GITHUB_WORKSPACE/aic" sync </dev/null 2>&1)
+            grep -Fq "Dockerfile.project pins ${repo}:v0.0.11," <<<"$out" || { echo "FAIL: missed final stage drift"; exit 1; }
+            "$GITHUB_WORKSPACE/aic" sync --bump-base </dev/null >/dev/null
+            printf 'FROM %s:%s AS builder\nFROM %s:%s AS final\n' "$repo" "$builder" "$repo" "$cur" > expected
+            cmp expected .devcontainer/Dockerfile.project
+          done
           echo "OK: sync warns on drift; --bump-base rewrites FROM to ${cur}"
 
       - name: CLI test - aic sync merges project-owned vscode-extensions / vscode-settings.json

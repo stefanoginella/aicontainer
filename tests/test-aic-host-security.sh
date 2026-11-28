@@ -3182,8 +3182,29 @@ trusted_run() {
     AIC_TEST_LOG="$log" AIC_HOME="$ROOT" "$@")
 }
 trusted_run "$ROOT/aic" sync >/dev/null
+# Trust must report an invalid existing file. Only a missing, untracked file
+# may be generated. Git can still track the file after a working-tree delete.
+runtime_file="$TMP/prebuilt-trusted/.devcontainer/.env"
+printf 'AIC_PROJECT_NAME=stale\n' > "$runtime_file"
+if out=$(trusted_run python3 -I "$TMP/pty-yes.py" "$ROOT/aic" trust 2>&1); then
+  fail "trust accepted a malformed runtime file"
+fi
+grep -Fq '.env does not match this host runtime state' <<<"$out" \
+  || fail "trust did not report the malformed runtime file: $out"
+grep -Fxq 'AIC_PROJECT_NAME=stale' "$runtime_file" || fail "trust overwrote an invalid .env"
+git -C "$TMP/prebuilt-trusted" add -f .devcontainer/.env
+rm "$runtime_file"
+if out=$(trusted_run python3 -I "$TMP/pty-yes.py" "$ROOT/aic" trust 2>&1); then
+  fail "trust accepted a missing runtime file that Git tracks"
+fi
+grep -Fq '.env is tracked by Git' <<<"$out" || fail "trust did not report the tracked file: $out"
+[ ! -e "$runtime_file" ] || fail "trust recreated a missing runtime file that Git tracks"
+git -C "$TMP/prebuilt-trusted" rm -q --cached .devcontainer/.env
+# Model a fresh clone: the reviewed files are present, but .env is ignored.
 trusted_run python3 -I "$TMP/pty-yes.py" "$ROOT/aic" trust >/dev/null 2>&1 \
   || fail "interactive trust of a pull-mode project build failed"
+trusted_run "$ROOT/aic" validate </dev/null >/dev/null \
+  || fail "validate refused the new approval before the first start"
 trusted_name=$(managed_name "$TMP/prebuilt-trusted")
 trusted_files="<-f> <.devcontainer/docker-compose.yml> <-f> <.devcontainer/docker-compose.override.yml>"
 : > "$log"

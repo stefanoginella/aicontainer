@@ -99,7 +99,12 @@ Rules for a program:
   confirmation. When stdin is not a terminal, it removes nothing and gives
   exit code 1 (a refused confirmation).
 - `aic trust` needs a person at a terminal. A program cannot approve a
-  configuration. This is part of the security boundary.
+  configuration. In a fresh clone, `aic trust` creates the missing
+  gitignored `.devcontainer/.env` before approval. One approval covers
+  the first start.
+  Changes to the approved project configuration require a new approval.
+- `aic preflight` reports the configured Docker access mode and checks the
+  running proxy. A pending change takes effect when the proxy is recreated.
 - Each command refuses an argument that the table does not name, with exit
   code 2.
 - After `--`, `aic up` and `aic rebuild` refuse every other `devcontainer up`
@@ -227,8 +232,9 @@ each project.
 
 ### Project-owned files
 
-A tool can create and edit these files. aic never writes them. Each file is
-optional: aic reads it only when it is there.
+A tool can create and edit these optional files. With `aic sync --bump-base`,
+or when you accept the interactive sync prompt, aic can update the literal
+aicontainer image tag in the final `FROM` of `Dockerfile.project`.
 
 | File | Format | Guide |
 |---|---|---|

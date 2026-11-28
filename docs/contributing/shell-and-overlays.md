@@ -243,7 +243,8 @@ these commands:
 
 The refresh has these properties:
 
-- `AIC_TOOLS` controls which tools it updates.
+- `AIC_TOOLS` selects the tools. Each selected tool must complete its
+  [managed settings reset](seeds-and-auth.md#post-create-order) before its update.
 - It is fail-soft. An update that is offline or fails keeps the baked version.
   Do not make a failure fatal.
 - Set `AIC_FREEZE_TOOLS=1` to disable it and get a reproducible sandbox.

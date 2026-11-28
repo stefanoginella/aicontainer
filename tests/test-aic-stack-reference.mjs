@@ -112,6 +112,15 @@ test('the detect table links to each stack section', () => {
   }
 });
 
+test('the linked Playwright recipe has a copy-ready base image instruction', () => {
+  const guide = fs.readFileSync(path.join(REPO, 'docs', 'user', 'extra-tools.md'), 'utf8');
+  const recipe = sections(guide).find(s => s.title.startsWith('Recipe: Playwright'));
+  assert.ok(recipe, 'missing Playwright recipe');
+  const dockerfile = blocks(recipe.lines).find(block => block.lang === 'dockerfile');
+  assert.ok(dockerfile, 'missing Playwright Dockerfile');
+  assert.match(dockerfile.body, /^FROM ghcr\.io\/stefanoginella\/aicontainer:vX\.Y\.Z[ \t]*$/m);
+});
+
 test('each code block in a stack section names a project-owned target file', () => {
   for (const block of stackBlocks) {
     assert.ok(TARGET_FILES.has(block.target), `${block.stack} / ${block.sub}: block has no target line (${block.body.split('\n')[0]})`);

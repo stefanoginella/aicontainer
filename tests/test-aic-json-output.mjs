@@ -59,10 +59,18 @@ case "\${1:-} \${2:-}" in
   # second write. A reader that stops at the first line (\`| head -n1\`) makes
   # that write fail, and pipefail then loses the id.
   "ps "*)
+    case " $* " in
+      *" label=com.docker.compose.service=socket-proxy "*)
+        [ "\${AIC_FAKE_OFFLINE:-}" != 1 ] || exit 1
+        printf '%s\\n' "\${AIC_FAKE_PROXY_IDS:-}"; exit 0 ;;
+    esac
     [ -n "\${AIC_FAKE_PS:-}" ] || exit 0
     printf '%s\\n' "$AIC_FAKE_PS"; sleep 0.3; printf 'c0ffee000002\\n' || exit 1; exit 0 ;;
   "inspect --format")
     case "$3" in
+      *'tecnativa/docker-socket-proxy:'*'{{json .Config.Env}}'*)
+        [ -n "\${AIC_FAKE_PROXY_FLAGS:-}" ] || exit 1
+        printf '%s\\n' "\${AIC_FAKE_PROXY_FLAGS}"; exit 0 ;;
       '{{.State.Status}}') echo "\${AIC_FAKE_STATE:-running}" ;;
       '{{.Config.Image}}') echo img:test ;;
       '{{ $mode := 0 }}{{range .Config.Env}}{{if eq . "AIC_STATUS_RELAY=1"}}{{ $mode = 1 }}{{end}}{{end}}{{ $mode }}')
@@ -339,6 +347,39 @@ test('status compares the host marker to the created container across sync', () 
   assert.equal(result.obj.relay, 'invalid');
   assert.equal(result.obj.relay_applied, 'enabled');
   assert.match(result.text.stdout, /invalid host marker; enabled in container/);
+});
+
+test('preflight reports the running proxy settings after sync', () => {
+  const dir = newProject(path.join(scratch, 'proxy-project'));
+  const modes = (read, write) => [
+    ...['CONTAINERS', 'EVENTS', 'IMAGES', 'INFO', 'NETWORKS', 'VOLUMES'].map(k => k + '=' + read),
+    'POST=' + write, 'BUILD=' + write, 'PING=1', 'VERSION=1',
+    ...['EXEC', 'AUTH', 'SECRETS', 'SWARM', 'SYSTEM', 'SERVICES', 'TASKS', 'CONFIGS',
+      'PLUGINS', 'NODES', 'DISTRIBUTION', 'SESSION'].map(k => k + '=0'),
+    'OTHER=private-fixture',
+  ];
+  const report = (flags, env = {}) => {
+    const res = run(dir, ['preflight'], { AIC_FAKE_PROXY_IDS: 'c0ffee000001',
+      AIC_FAKE_PROXY_FLAGS: JSON.stringify(flags), ...env });
+    assert.equal(res.status, 0, res.stderr);
+    assert.doesNotMatch(res.stdout + res.stderr, /private-fixture/);
+    return res.stdout;
+  };
+  assert.equal(run(dir, ['sync', '--docker']).status, 0);
+  assert.match(report(modes(1, 1)), /configured mode: rw .*host Docker daemon.*\s+! running socket-proxy flags: rw/);
+  assert.equal(run(dir, ['sync', '--no-docker']).status, 0);
+  const pending = report(modes(1, 1));
+  assert.match(pending, /configured mode: none .*\s+! running socket-proxy flags: rw/);
+  assert.match(pending, /pending 'aic rebuild'/);
+  assert.match(report(modes(0, 0)), /configured mode: none .*\s+running socket-proxy flags: none/);
+  assert.match(report(modes(1, 0)), /running socket-proxy flags: ro/);
+  for (const flags of [modes(0, 1), modes(0, 0).slice(1), [...modes(0, 0), 'BUILD=1'],
+    [...modes(0, 0), 'ALLOW_START=1'], null]) {
+    assert.match(report(flags), /running socket-proxy mode unknown/);
+  }
+  assert.match(report([], { AIC_FAKE_PROXY_IDS: 'aa\nbb' }), /running socket-proxy mode unknown/);
+  assert.match(report([], { AIC_FAKE_PROXY_IDS: '' }), /no running socket-proxy/);
+  assert.match(report([], { AIC_FAKE_OFFLINE: '1' }), /running socket-proxy mode unknown/);
 });
 
 test('status --json outside a project fails with an error and the same exit status', () => {

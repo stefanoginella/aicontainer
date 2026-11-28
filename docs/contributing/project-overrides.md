@@ -328,13 +328,16 @@ bypassed.
 
 - `check_dockerfile_project_base()` (at the end of `cmd_sync`) shows a warning
   about the drift.
-- `aic sync --bump-base` writes the new tag.
+- `aic sync --bump-base` writes the new tag in the final stage's literal
+  `FROM`. It preserves earlier stages, comments and other instructions.
 
 The check acts only on a literal version pin. It deliberately ignores
 `:latest`, `ARG`-templated bases, and other repositories.
+If the check cannot identify a here-document boundary, it asks the user to
+check the file. An explicit bump then exits with an error.
 
 Keep the split between the warning and the opt-in change. A silent edit of a
 project-owned file would break [the shared contract](#the-shared-contract).
 
-Guarded by the "aic sync warns on / bumps a stale Dockerfile.project base"
-test.
+Guarded by `tests/test-aic-host-helpers.mjs` and the "aic sync warns on /
+bumps a stale Dockerfile.project base" test.

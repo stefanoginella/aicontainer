@@ -72,6 +72,9 @@ The validator judges VS Code extensions and settings from the merged `devcontain
 - A committed `.vscode/` is out of scope. The user guide names it as a residual risk that only Workspace Trust guards (see [Threat model](../user/security.md)).
 
 The trust hash covers the whole `.devcontainer/` tree. So any edit asks for trust again.
+In a fresh clone, `aic trust` creates the missing, ignored runtime file after
+the host-state checks and before Compose resolution. Thus trust and startup
+hash the same tree. An existing runtime file must pass validation.
 
 Keep the file list aligned with `AIC_CONTROL_FILES` and with the post-create and lock-helper tables.
 

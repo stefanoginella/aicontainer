@@ -564,11 +564,13 @@ class MainStepIsolationTests(unittest.TestCase):
     def test_failed_step_does_not_skip_later_steps_and_fails_the_command(self) -> None:
         ran: list[str] = []
 
-        def make(name: str, fail: bool = False):
-            def step() -> None:
+        def make(name: str):
+            def step(*args) -> None:
                 ran.append(name)
-                if fail:
-                    raise OSError("planted symlink")
+                if name == failed_setup:
+                    raise OSError("could not write settings")
+                if name == "refresh_ai_tools":
+                    TOOLS.refresh_ai_tools(*args)
             step.__name__ = name
             return step
 
@@ -582,29 +584,36 @@ class MainStepIsolationTests(unittest.TestCase):
             "verify_socket_proxy", "refresh_ai_tools", "run_project_hook",
             "verify_git_identity",
         ]
-        patches: list = [
-            mock.patch.object(MAIN, name, make(name, fail=name == "setup_claude"))
-            for name in names
-        ]
-        patches.append(mock.patch.object(
-            MAIN, "ENABLED_TOOLS", frozenset({"claude-code", "codex", "opencode"})
-        ))
-        captured = io.StringIO()
-        for patch in patches:
-            patch.start()
-        try:
-            with redirect_stderr(captured):
-                status = MAIN.main()
-        finally:
-            for patch in reversed(patches):
-                patch.stop()
+        # Use the real updater selection. Only the subprocess boundary is
+        # mocked: no tool starts, no installer is downloaded or executed.
+        with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
+            root = Path(tmp)
+            (root / ".claude.json").write_text("{}")
+            for name in names:
+                stack.enter_context(mock.patch.object(MAIN, name, make(name)))
+            stack.enter_context(mock.patch.object(MAIN, "ENABLED_TOOLS", {"claude-code", "codex", "opencode"}))
+            stack.enter_context(mock.patch.object(TOOLS, "CLAUDE_HOME", root))
+            stack.enter_context(mock.patch.object(TOOLS, "FIREWALL_ENABLE_MARKER", root / "no-firewall"))
+            stack.enter_context(mock.patch.dict(os.environ, {"AIC_FREEZE_TOOLS": ""}))
+            run = stack.enter_context(mock.patch.object(TOOLS.subprocess, "run", return_value=mock.Mock(stdout=b"")))
 
-        self.assertEqual(status, 1)
-        # apply_statusline rewrites settings.json, so it is skipped when
-        # setup_claude could not reset that file.
-        self.assertEqual(ran, [name for name in names if name != "apply_statusline"])
-        self.assertIn("setup_claude failed", captured.getvalue())
-        self.assertNotIn("[post-create] done", captured.getvalue())
+            for failed_setup, commands in (
+                ("setup_claude", ["curl", "sh", "opencode"]),
+                ("setup_codex", ["claude", "opencode"]),
+                ("setup_opencode", ["claude", "curl", "sh"]),
+            ):
+                with self.subTest(failed_setup=failed_setup):
+                    ran.clear()
+                    run.reset_mock()
+                    captured = io.StringIO()
+                    with redirect_stderr(captured):
+                        self.assertEqual(MAIN.main(), 1)
+                    self.assertCountEqual([call.args[0][0] for call in run.call_args_list], commands)
+                    # apply_statusline writes Claude settings and needs setup_claude.
+                    expected = [n for n in names if n != "apply_statusline" or failed_setup != "setup_claude"]
+                    self.assertEqual(ran, expected)
+                    self.assertIn(f"{failed_setup} failed", captured.getvalue())
+                    self.assertNotIn("[post-create] done", captured.getvalue())
 
     def test_clean_run_returns_zero(self) -> None:
         names = [
@@ -614,7 +623,7 @@ class MainStepIsolationTests(unittest.TestCase):
             "verify_socket_proxy", "refresh_ai_tools", "run_project_hook",
             "verify_git_identity",
         ]
-        patches: list = [mock.patch.object(MAIN, name, lambda: None) for name in names]
+        patches: list = [mock.patch.object(MAIN, name, lambda *args: None) for name in names]
         patches.append(mock.patch.object(MAIN, "ENABLED_TOOLS", frozenset()))
         for patch in patches:
             patch.start()

@@ -80,6 +80,8 @@ a device, a capability, or a namespace. If it does:
 
 The approval is for the exact config. aic keeps it outside the repository. The
 approval expires when the related config changes.
+In a fresh clone, `aic trust` creates the ignored `.devcontainer/.env` before
+you approve the config. The first start can use that approval.
 
 For one reviewed run, use `aic up --allow-unsafe` or
 `aic rebuild --allow-unsafe`.

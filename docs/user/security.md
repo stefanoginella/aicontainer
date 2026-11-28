@@ -10,6 +10,11 @@ This table shows, at a glance, what the in-container agent can touch on your
 host. To print this table for your *actual* configuration, run `aic preflight`
 in a project. `aic up` also shows it automatically at the end of every run.
 
+For Docker access, the report shows the configured mode and the flags on the
+running socket proxy. After a mode change with `aic sync`, run `aic rebuild`
+to apply it. The report shows an unknown mode if it cannot inspect one
+running proxy with a recognized configuration.
+
 | Surface | Crosses the boundary? |
 |---|---|
 | Project directory | **Yes, read-write** (`/workspace`). This is the one writable host path. `.devcontainer/` and the Git control files of the repository (config, hooks) are read-only. Submodules and nested repositories are not read-only: see [Threat model](#threat-model). |

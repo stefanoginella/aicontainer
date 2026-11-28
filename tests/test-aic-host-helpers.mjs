@@ -45,6 +45,45 @@ function inDir(dir, fn) {
 const runCli = (args, options = {}) =>
   spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', ...options });
 
+test('base bump changes only the literal final image tag and preserves file bytes and mode', () => {
+  const dir = newDir();
+  const file = path.join(dir, 'Dockerfile.project');
+  const staged = path.join(dir, 'new');
+  const repo = 'ghcr.io/stefanoginella/aicontainer';
+  const before = [
+    'FROM ' + repo + ':v0.0.1 AS tools',
+    'frOm --platform=$TARGETPLATFORM \\',
+    '  ' + repo + ':v0.0.11 aS final',
+    'LABEL release="' + repo + ':v0.0.11"',
+    "RUN cat <<-'INNER' > Dockerfile.example",
+    'FROM ' + repo + ':v0.0.11',
+    '\tINNER',
+    '# a non-UTF-8 byte: \xff',
+  ].join('\r\n');
+  fs.writeFileSync(file, before, { encoding: 'latin1', mode: 0o640 });
+  const mode = fs.statSync(file).mode & 0o777;
+  assert.equal(runCli(['dockerfile-base', file, '', '', '']).stdout, 'v0.0.11');
+  const bump = runCli(['dockerfile-base', file, 'v0.0.11', 'v0.15.0', staged]);
+  assert.equal(bump.status, 0, bump.stderr);
+  assert.equal(fs.readFileSync(file, 'latin1'), before.replace(':v0.0.11 aS', ':v0.15.0 aS'));
+  assert.equal(fs.statSync(file).mode & 0o777, mode);
+  assert.notEqual(runCli(['dockerfile-base', file, 'v0.0.1', 'v0.15.0', staged]).status, 0);
+});
+
+test('base drift ignores builder pins and final digest, variable, and unrelated image references', () => {
+  const file = path.join(newDir(), 'Dockerfile.project');
+  const repo = 'ghcr.io/stefanoginella/aicontainer';
+  for (const final of ['tools', 'alpine:3', repo + ':weekly', repo + ':LATEST', repo + ':V1.2.3',
+    repo.toUpperCase() + ':v1.2.3', repo + ':$VERSION', repo + ':v0.1.0@sha256:digest']) {
+    fs.writeFileSync(file, 'FROM ' + repo + ':v0.1.0 AS tools\nFROM ' + final + '\n');
+    const read = runCli(['dockerfile-base', file, '', '', '']);
+    assert.equal(read.status, 0, read.stderr);
+    assert.equal(read.stdout, '', final);
+  }
+  fs.writeFileSync(file, 'FROM ' + repo + ':latest\n');
+  assert.equal(runCli(['dockerfile-base', file, '', '', '']).stdout, 'latest');
+});
+
 // --- project-identity.mjs --------------------------------------------------
 
 test('composeNameConflict: the environment wins, after normalization', () => {

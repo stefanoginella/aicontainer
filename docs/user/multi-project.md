@@ -208,13 +208,17 @@ fixed helper installs them one time as `root:root 0444`.
 ### MCP servers
 
 aicontainer seeds remote MCP settings and removes literal environment and
-header fields. Use a public endpoint URL. Authenticate inside the sandbox,
-or reference a credential that you set inside it.
+header fields. It also removes literal OAuth client secrets. Use a public
+endpoint URL and authenticate inside the sandbox. For OpenCode, you can
+use `{env:MY_MCP_SECRET}` as the whole client-secret value. Set that
+variable inside the sandbox.
 
 For a local server, aicontainer accepts `npx PACKAGE`, `npx -y PACKAGE`, or
 `npx --yes PACKAGE`. The package can have an npm scope, a numeric version,
 or the `latest` tag. Other launch commands and additional arguments can carry
 host credentials. aicontainer skips the whole server entry in these cases.
+For OpenCode, this check covers both the `mcp` server map and the OpenCode 2
+`mcp.servers` map. A disabled server stays disabled.
 
 To use a skipped server, run its setup command inside `aic shell`. To repeat
 the setup on each create, add the credential-free command to the project
@@ -223,9 +227,9 @@ post-create hook. For example, a Codex project can run
 Keep credentials out of the hook. Supply them inside the sandbox.
 See [Add project steps after create](customization.md#add-project-steps-after-create).
 
-If an earlier version copied a host API key into a project, rotate that key
-with its provider. Rebuilding refreshes the seed and leaves the old key valid
-at the provider.
+If an earlier version copied a host API key or OAuth client secret into
+a project, rotate the credential with its provider. Rebuilding refreshes
+the seed and leaves the old credential valid at the provider.
 
 Claude, Codex, and OpenCode user config is per project. aicontainer reconciles
 it from the sanitized seed when it recreates the container. Root-managed
@@ -253,11 +257,43 @@ VS Code opens a terminal only after this setup is complete. The setup includes
 the AI-tool update. So the first open after a rebuild can take one minute or
 more.
 
+### Codex providers
+
+For a custom `model_provider`, aic seeds only the selected
+`[model_providers.<id>]` table. It accepts `name`, `base_url`, an optional
+`wire_api = "responses"`, and an optional `env_key`. Set that environment
+variable inside the sandbox. `requires_openai_auth` must be absent or false.
+
+Use HTTPS, or HTTP on localhost, 127.0.0.1, or [::1]. A port is optional.
+Use the root path, `/v1`, `/api`, `/api/v1`, or `/openai/v1`. Other paths
+can contain credentials. URLs with user information, a query, or a fragment
+also require setup inside the sandbox.
+
+If the selected definition has other settings, aic skips the entire table
+and reports the setup required. Configure your own provider ID and definition
+in the sandbox. A rejected override of a built-in provider selects
+`aic-configure-provider-in-sandbox` so Codex asks for configuration before
+it can use a different endpoint. A built-in provider with its standard
+settings needs no extra setup.
+
 ### OpenCode providers
 
-Custom provider and model definitions carry over. The sanitizer removes
-provider keys that look like secrets, recursively. Run `opencode auth login`
-inside the container one time. That credential stays, and all projects use it.
+OpenCode 1 `provider` definitions carry over. The sanitizer removes provider
+keys that look like secrets, recursively.
+
+For OpenCode 2 `providers`, aic imports custom providers with a public API
+URL in `settings.baseURL` and explicit models. It supports the native
+`@opencode/ai/providers/openai-compatible` package and the bundled AI SDK
+`aisdk:@ai-sdk/openai-compatible`, `aisdk:@ai-sdk/openai`, and
+`aisdk:@ai-sdk/anthropic` adapters. It keeps display names, model IDs,
+model aliases (`modelID`), and token limits. The endpoint can use HTTPS
+or loopback HTTP, with an optional standard API path such as `/v1`.
+
+Run `opencode auth login` inside the container to supply the credential.
+aic omits host keys, headers, and environment settings. An unsupported
+OpenCode 2 definition disables that provider ID in the generated settings,
+including a built-in provider with the same ID. To use it, configure the
+provider inside the sandbox and remove its ID from `disabled_providers`.
 
 ### Config that runs commands is never seeded
 

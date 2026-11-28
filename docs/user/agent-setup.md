@@ -81,7 +81,8 @@ is deleted silently or `aic sync` breaks.
   to the user. Never use `--allow-unsafe` to get around it. Trust binds to an
   exact config hash, so **each** later edit to `docker-compose.override.yml`
   or `Dockerfile.project` revokes it. Complete the config before you ask
-  (Step 8).
+  (Step 8). In a fresh clone, let `aic trust` create the missing
+  `.devcontainer/.env` before the first boot.
 - **Show the plan, then apply it.** Detect and confirm first. Show the full
   plan and get a yes. Then write files and run `aic init` or `aic sync`.
   **Ask before the first boot**: it pulls or builds an image of multiple

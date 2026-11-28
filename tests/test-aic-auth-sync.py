@@ -82,14 +82,10 @@ class ToolRefreshTests(unittest.TestCase):
                 mock.patch.object(
                     TOOLS, "FIREWALL_ENABLE_MARKER", claude_home / "no-firewall-enable"
                 ),
-                mock.patch.object(
-                    TOOLS, "ENABLED_TOOLS",
-                    frozenset({"claude-code", "codex", "opencode"}),
-                ),
                 mock.patch.object(TOOLS, "_refresh_command", fake_command),
                 mock.patch.object(TOOLS, "_refresh_codex", fake_codex),
             ):
-                TOOLS.refresh_ai_tools()
+                TOOLS.refresh_ai_tools({"claude-code", "codex", "opencode"})
 
         self.assertEqual(sorted(started), ["claude", "codex", "opencode"])
 
@@ -115,15 +111,11 @@ class ToolRefreshTests(unittest.TestCase):
                 mock.patch.dict(os.environ, {"AIC_FREEZE_TOOLS": ""}),
                 mock.patch.object(TOOLS, "CLAUDE_HOME", root),
                 mock.patch.object(TOOLS, "FIREWALL_ENABLE_MARKER", root / "firewall-enable"),
-                mock.patch.object(
-                    TOOLS, "ENABLED_TOOLS",
-                    frozenset({"claude-code", "codex", "opencode"}),
-                ),
                 mock.patch.object(TOOLS, "_refresh_command", fake_command),
                 mock.patch.object(TOOLS, "_refresh_codex", fake_codex),
                 redirect_stderr(stderr),
             ):
-                TOOLS.refresh_ai_tools()
+                TOOLS.refresh_ai_tools({"claude-code", "codex", "opencode"})
 
         self.assertEqual(started, ["opencode"])
         for name in ("claude", "codex"):

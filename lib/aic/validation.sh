@@ -332,6 +332,12 @@ validate_project_security () {
   findings="$(mktemp "${TMPDIR:-/tmp}/aic-findings.XXXXXX")"
 
   validation_check_host_state "$findings"
+  # A fresh clone has no gitignored runtime file. Resolve the same Compose
+  # model and hash the same tree that the first start will use. An existing
+  # file is an input to validate; trust must never repair its contents.
+  if [ "$mode" = trust ] && [ ! -e .devcontainer/.env ] && ! grep -q '^MANAGED' "$findings"; then
+    write_runtime_environment_file
+  fi
   validation_resolve_compose_models "$findings" "$base_json" "$expected_json" \
     "$final_json" "$noenv_json" "$raw_base_json" "$raw_final_json"
 

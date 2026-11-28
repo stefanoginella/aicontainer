@@ -28,8 +28,9 @@ Sanitization recursively removes literal env, header, auth, key, token, secret, 
 
 The sanitizer checks MCP launch commands before writing any tool seed.
 Claude and Codex use a command string and a separate argument list.
-OpenCode puts the command and its arguments in one list. Apply the same
-package-launch check to both forms. Drop the whole unsupported entry and
+OpenCode puts the command and its arguments in one list. Check each
+server in both the V1 map and the nested V2 map. The bundled OpenCode reads
+both layouts. Drop the whole unsupported entry and
 keep its arguments out of diagnostics. The accepted forms and migration
 steps are in [MCP servers](../user/multi-project.md#mcp-servers).
 The host fixture is `tests/test-aic-seed-mcp.py`.
@@ -159,7 +160,7 @@ Workspace `.mcp.json` servers are repository content. In the managed bypass mode
 ### Rules (do not change)
 
 1. In each `setup_*`, `_reset_managed_files()` tries every reset, also when one reset fails. So a blocked config file cannot skip the memory reset.
-2. The `setup_*` resets run before `refresh_ai_tools()`. The updaters start the tools, and the tools must not load the settings, memory, rules, or MCP servers of a previous session. `lock_config()` also runs before `refresh_ai_tools()`, so a slow network cannot delay the Git identity and the root-locked config. See "AI-tool refresh on every create" in [Shell startup and overlays](shell-and-overlays.md).
+2. Pass only the tools whose `setup_*` steps succeeded to `refresh_ai_tools()`. An updater can load its tool's settings, memory, rules, or MCP servers. Run `lock_config()` before the refresh so a slow network cannot delay the Git identity and the root-locked config. See [AI-tool refresh on every create](shell-and-overlays.md#ai-tool-refresh-on-every-create).
 3. `main()` runs every step through `_run_step()`. So one failure cannot skip the lock step or the project-hook step. Any failure still makes the exit status nonzero.
 4. The template sets `"waitFor": "postStartCommand"`, so VS Code opens no terminal before the reset. `postStartCommand` runs after `postCreateCommand`, and it waits for a declared firewall (see [Runtime policy](runtime-policy.md#declarative-enable-and-presets)).
 

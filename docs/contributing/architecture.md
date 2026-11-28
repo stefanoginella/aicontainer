@@ -96,13 +96,16 @@ modules use only `node:` built-ins and have no dependencies.
     that it imports is missing, `aic_helper()` names the missing file and
     returns non-zero.
 - The helper modules:
+  - `dockerfile-base.mjs`: the final-stage tag read and update for
+    `aic sync --bump-base`. See [Project-owned overrides](project-overrides.md).
   - `project-identity.mjs`: the `COMPOSE_PROJECT_NAME` conflict check for a
     direct Dev Containers start, and the creation of the `.git` control
     files. See [Project identity](project-identity.md).
   - `trust-hash.mjs`: the exact-trust hash of the resolved Compose model and
     the `.devcontainer/` tree. See [Validation](validation.md).
-  - `docker-inspect.mjs`: the managed-volume check and the ownership proofs
-    of the legacy migration, on `docker inspect` JSON.
+  - `docker-inspect.mjs`: the managed-volume check, the ownership proofs
+    for legacy migration, and the access mode of a running socket proxy.
+    These checks read `docker inspect` JSON.
   - `vscode-settings.mjs`: the injected block of project-owned VS Code
     settings. See [Project-owned overrides](project-overrides.md).
 - `tests/test-aic-host-helpers.mjs` unit-tests the helper modules and

@@ -29,6 +29,21 @@ firewall_live_state () {
   if grep -q 'policy DROP' <<<"$out"; then echo on; else echo off; fi
 }
 
+# Query the host daemon directly. Only inspect a single running proxy for
+# this Compose project. The environment goes to the classifier on stdin.
+socket_proxy_live_mode () {
+  local project="$1" cid image format mode
+  cid="$(docker ps -q --filter "label=com.docker.compose.project=$project" \
+    --filter 'label=com.docker.compose.service=socket-proxy' 2>/dev/null)" || { echo unknown; return; }
+  [ -n "$cid" ] || { echo stopped; return; }
+  [[ "$cid" != *$'\n'* ]] || { echo unknown; return; }
+  image="$(awk '/^  socket-proxy:$/ {proxy=1; next} proxy && $1=="image:" {print $2; exit}' "$TEMPLATE_DIR/docker-compose.pull.yml")"
+  [ -n "$image" ] || { echo unknown; return; }
+  format="{{if and (eq .State.Status \"running\") (eq .Config.Image \"$image\")}}{{json .Config.Env}}{{else}}null{{end}}"
+  mode="$(docker inspect --format "$format" "$cid" 2>/dev/null | aic_helper socket-proxy-mode 2>/dev/null)" || mode=unknown
+  printf '%s\n' "$mode"
+}
+
 # Print the trust boundary for the current project: what the agent can read,
 # write, and reach. Folded into `aic up` (mode=up reports network OPEN without
 # .devcontainer/firewall-enable, since a freshly (re)created container then
@@ -89,25 +104,35 @@ print_boundary_summary () {
   fi
   printf "    shared globally: tool login JSON, gh/npm auth, signing key, shell history\n"
 
+  local configured applied
+  configured="$(read_compose_docker_mode)"
+  applied="$(socket_proxy_live_mode "$project")"
   printf "\n  %sDocker daemon%s\n" "$b" "$rst"
-  case "$(read_compose_docker_mode)" in
+  case "$configured" in
+    rw) printf "    %sconfigured mode: rw%s (grants control of the host Docker daemon, including container creation)\n" "$r" "$rst" ;;
+    ro) printf "    %sconfigured mode: ro%s (grants access to host container metadata, logs, and files)\n" "$y" "$rst" ;;
+    none) printf "    configured mode: none (enables only ping and version)\n" ;;
+    *) printf "    configured mode: invalid\n" ;;
+  esac
+  case "$applied" in
     rw)
-      printf "    %s! READ-WRITE socket-proxy%s: the agent can create/build containers on the HOST\n" "$r" "$rst"
-      printf "      daemon (a container-escape vector, and sibling containers dodge the firewall).\n"
-      printf "    %sreduce to reads: aic sync --docker-read; disable: aic sync --no-docker%s\n" "$dim" "$rst"
+      printf "    %s! running socket-proxy flags: rw%s (host container reads, creates, and builds enabled)\n" "$r" "$rst"
+      printf "      The agent can create sibling containers on the host daemon, outside the firewall.\n"
       ;;
     ro)
-      printf "    %s! READ socket-proxy%s: host Docker APIs can expose containers' metadata, logs, and files\n" "$y" "$rst"
-      printf "      to the agent; it cannot create or build containers.\n"
-      printf "    %sdisable with: aic sync --no-docker && aic rebuild%s\n" "$dim" "$rst"
+      printf "    %s! running socket-proxy flags: ro%s (host container metadata, logs, and files readable)\n" "$y" "$rst"
       ;;
     none)
-      printf "    object APIs disabled: ping/version only; host containers/images/volumes are hidden\n"
-      printf "    %senable only if needed: --docker-read (inspect) or --docker (read-write)%s\n" "$dim" "$rst"
+      printf "    running socket-proxy flags: none (managed object reads and writes disabled)\n"
       ;;
-    *)
-      printf "    %s! invalid managed proxy toggle set — run 'aic sync --no-docker'%s\n" "$r" "$rst"
-      ;;
+    stopped) printf "    no running socket-proxy for this project\n" ;;
+    *) printf "    %s! running socket-proxy mode unknown%s\n" "$y" "$rst" ;;
+  esac
+  case "$configured:$applied" in
+    none:none) printf "    %senable only if needed: --docker-read (inspect) or --docker (read-write)%s\n" "$dim" "$rst" ;;
+    ro:ro|rw:rw) printf "    disable with 'aic sync --no-docker' then 'aic rebuild'\n" ;;
+    invalid:*|:*) printf "    invalid managed proxy toggle set — run 'aic sync --no-docker' then 'aic rebuild'\n" ;;
+    *:rw|*:ro|*:none) printf "    %s! configured mode pending 'aic rebuild'%s\n" "$y" "$rst" ;;
   esac
 
   printf "\n  %sNetwork%s\n" "$b" "$rst"

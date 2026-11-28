@@ -61,6 +61,9 @@ runtimes, DB clients, and linters that other team members also need.
        && uv tool install pre-commit
    ```
 
+   For a multi-stage build, put the literal aicontainer version tag in the
+   final `FROM`. The bump updates that tag and preserves the builder stages.
+
 2. Refer to the Dockerfile from `.devcontainer/docker-compose.override.yml`.
    This file is safe from `aic sync`. Do not edit the managed Compose file.
 
@@ -172,7 +175,8 @@ This is also true with the firewall on.
 
 ```dockerfile
 # .devcontainer/Dockerfile.project
-FROM ghcr.io/stefanoginella/aicontainer:vX.Y.Z   # match your pinned tag
+# Replace vX.Y.Z with the tag in .devcontainer/docker-compose.yml.
+FROM ghcr.io/stefanoginella/aicontainer:vX.Y.Z
 
 # Pin to the Playwright version your project uses (the @playwright/test in
 # package.json), so the baked browser revision matches what resolves at runtime.

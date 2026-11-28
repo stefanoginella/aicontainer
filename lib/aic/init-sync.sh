@@ -80,9 +80,13 @@ check_dockerfile_project_base () {
 
   local repo="ghcr.io/stefanoginella/aicontainer"
   local cur_tag
-  cur_tag="$(sed -n "s|^[[:space:]]*FROM[[:space:]]\{1,\}${repo}:\([A-Za-z0-9._-]\{1,\}\).*|\1|p" "$df")"
-  cur_tag=${cur_tag%%$'\n'*}
-  [ -n "$cur_tag" ] || return 0          # no literal FROM <repo>:tag — templated, other repo, or absent
+  cur_tag="$(aic_helper dockerfile-base "$df" '' '' '')" || die "could not read the base of $df"
+  if [ "$cur_tag" = manual ]; then
+    [ -z "$do_bump" ] || die "cannot safely update the final FROM of $df; check its tag by hand"
+    err "could not check the final FROM of $df; check its tag by hand"
+    return 0
+  fi
+  [ -n "$cur_tag" ] || return 0
 
   local want="v${ver}"
   [ "$cur_tag" = "$want" ] && return 0    # already matches the pinned version
@@ -120,12 +124,14 @@ check_dockerfile_project_base () {
     fi
   fi
 
-  # Escape dots for the sed LHS; anchor on the full repo path so the swap
-  # can't hit an unrelated token. Replaces every occurrence (multi-stage
-  # FROMs / an ARG default all reference the same base).
-  local re_repo="${repo//./\\.}" re_tag="${cur_tag//./\\.}" tmp
-  tmp="$(mktemp "${df}.XXXXXX")"
-  sed "s|${re_repo}:${re_tag}|${repo}:${want}|g" "$df" > "$tmp" && mv "$tmp" "$df"
+  local tmp
+  tmp="$(mktemp -d "${df}.XXXXXX")" || die "could not stage the base update for $df"
+  if ! aic_helper dockerfile-base "$df" "$cur_tag" "$want" "$tmp/base"; then
+    rm -f "$tmp/base"
+    rmdir "$tmp"
+    die "could not update the final FROM of $df"
+  fi
+  rmdir "$tmp"
   echo "aic: bumped Dockerfile.project base → ${repo}:${want} (was :${cur_tag})"
 }
 

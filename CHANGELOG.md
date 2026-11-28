@@ -13,6 +13,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: OpenCode no longer imports literal MCP OAuth client secrets.**
+  Configure the credential inside the sandbox. Rotate any host secret that
+  an earlier version copied into a project.
+
+### Fixed
+
+- **Preflight reports the running proxy's Docker access settings.** It shows
+  when a configuration change still needs a rebuild.
+- **A fresh clone keeps its approval on first start.** `aic trust`
+  creates the missing runtime file before it records the approval.
+- **Codex imports supported custom model providers.** It keeps the selected
+  provider and its endpoint. An unsupported definition gives setup guidance.
+- **OpenCode imports supported providers from version 2 host settings.**
+  Custom models for those providers remain available inside the sandbox.
+- **Base-image updates select the final stage of a multi-stage Dockerfile.**
+  `aic sync --bump-base` preserves separate builder pins.
+- **The Playwright recipe starts with a valid Dockerfile instruction.**
+
+### Security
+
+- **OpenCode 2 host MCP launchers get the same checks as OpenCode 1.**
+  Configure servers with custom commands or extra arguments inside the sandbox.
+- **A failed tool settings reset skips that tool's update.**
+
 ## [0.15.0] - 2026-11-28
 
 ### Changed
