@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-11-28
+
 ### Changed
 
 - **Breaking: Docker Engine 26 and API 1.45 are the minimum for startup.**
@@ -1163,7 +1165,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Initial release: a sandboxed devcontainer for Claude Code and Codex.** Runs
   them in bypass / auto-approve mode.
 
-[Unreleased]: https://github.com/stefanoginella/aicontainer/compare/v0.14.3...HEAD
+[Unreleased]: https://github.com/stefanoginella/aicontainer/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/stefanoginella/aicontainer/compare/v0.14.3...v0.15.0
 [0.14.3]: https://github.com/stefanoginella/aicontainer/compare/v0.14.2...v0.14.3
 [0.14.2]: https://github.com/stefanoginella/aicontainer/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/stefanoginella/aicontainer/compare/v0.14.0...v0.14.1
