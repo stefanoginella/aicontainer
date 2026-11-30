@@ -71,7 +71,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # git-delta (a .deb that dpkg installs as root)
 # renovate: datasource=github-releases depName=dandavison/delta
-ARG GIT_DELTA_VERSION=0.20.1
+ARG GIT_DELTA_VERSION=0.23.0
 ARG GIT_DELTA_SHA256_AMD64=0683067a4cbbcc19b9fd2841253131d1b37ccfa724725098d811d4d0d9fcc25b
 ARG GIT_DELTA_SHA256_ARM64=6e08b734d611037eb9eb5db883cab7ac0a089216a9efdc1d2caac44319029c28
 RUN set -eu; \
