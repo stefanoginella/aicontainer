@@ -252,12 +252,12 @@ services:
       # need visibility into unrelated containers, images, networks, or
       # volumes. `aic init/sync --docker-read` flips these six toggles to 1;
       # `--docker` does the same and enables writes below.
-      CONTAINERS: 1
-      EVENTS: 1
-      IMAGES: 1
-      INFO: 1
-      NETWORKS: 1
-      VOLUMES: 1
+      CONTAINERS: 0
+      EVENTS: 0
+      IMAGES: 0
+      INFO: 0
+      NETWORKS: 0
+      VOLUMES: 0
       # Keep only the minimal liveness/version surface in the default mode.
       VERSION: 1
       PING: 1
