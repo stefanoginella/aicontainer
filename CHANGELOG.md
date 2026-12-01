@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Bundled delta updated to 0.23.0.** The image installs git-delta 0.23.0,
+  pinned by checksum for amd64 and arm64. (Dockerfile)
+
+- **Dev Container CLI dependency updated to 0.91.** The npm package now
+  installs `@devcontainers/cli` ^0.91.0. (package.json)
+
 ## [0.16.1] - 2026-11-29
 
 ### Fixed
