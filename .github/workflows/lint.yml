@@ -64,8 +64,9 @@ jobs:
         run: '"$RUNNER_TEMP/lint-tools/actionlint" -color -shellcheck="$RUNNER_TEMP/lint-tools/shellcheck" -pyflakes='
 
       # Online audits too (impostor commits, known-vulnerable actions): the
-      # read-only job token is enough for them.
+      # read-only job token is enough for them. --format=github puts each
+      # finding on its line of the pull request diff.
       - name: zizmor
         env:
           GH_TOKEN: ${{ github.token }}
-        run: '"$RUNNER_TEMP/lint-tools/zizmor" --no-progress .'
+        run: '"$RUNNER_TEMP/lint-tools/zizmor" --no-progress --format=github .'
