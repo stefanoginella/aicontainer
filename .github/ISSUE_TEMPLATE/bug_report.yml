@@ -1,0 +1,59 @@
+name: Bug report
+description: aic or the container does not do what the documentation says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **A security finding?** Do not report it here. Follow [SECURITY.md](https://github.com/stefanoginella/aicontainer/blob/main/SECURITY.md).
+
+        First read [Troubleshooting](https://github.com/stefanoginella/aicontainer/blob/main/docs/user/troubleshooting.md). Leave out secrets, tokens, and personal paths.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The command that you ran, what you expected, and what happened.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The steps, or the files of a minimal project, that show the problem.
+      placeholder: |
+        1. aic init
+        2. aic up
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: aic version and aic doctor
+      description: The output of `aic version` and `aic doctor`.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Host OS and container runtime
+      placeholder: macOS 26.1, OrbStack 2.1
+    validations:
+      required: true
+  - type: dropdown
+    id: start
+    attributes:
+      label: How do you start the container?
+      options:
+        - aic up
+        - VS Code Dev Containers
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant output, for example from the Dev Containers output channel.
+      render: text

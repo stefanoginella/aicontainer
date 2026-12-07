@@ -264,7 +264,10 @@ import graph, and the entry), the mode and symlink cases in
 
 - `rebuild.yml` is the **security-refresh track**.
   - Triggers: relevant template/CLI/test/package pushes to `main`, a weekly
-    cron, and `workflow_dispatch`.
+    cron, `workflow_dispatch`, and every pull request.
+  - On a pull request, the `changes` job builds the image only for the same
+    paths, plus `release.yml`. The `gate` job gives the required
+    `rebuild gate` check.
   - It publishes GHCR `:latest` and `:weekly-YYYY-VV`. It never publishes to
     npm.
 - `release.yml` is the **release track**.
@@ -276,6 +279,24 @@ import graph, and the entry), the mode and symlink cases in
   - `rebuild.yml` and `release.yml` both call it after their `build` job
     (`needs: build`). Thus you write a runtime assertion once, here.
   - Do not copy the job back into a caller. Do not add another trigger.
+- `lint.yml` runs actionlint and zizmor on the workflow files, on each pull
+  request and push to `main`. It gives the required `actionlint and zizmor`
+  check. Their configs are `.github/actionlint.yaml` and
+  `.github/zizmor.yml`.
+
+The workflow rules are in [Security review](security-review.md#githubworkflowsyml).
+
+## Repository community files
+
+- `SECURITY.md`: the security policy (private reporting, scope).
+  `CONTRIBUTING.md` and `README.md` link to it.
+- `.github/ISSUE_TEMPLATE/` and `.github/pull_request_template.md`: the issue
+  forms and the pull request checklist. The checklist repeats the rules of
+  `AGENTS.md`. Update it when those rules change.
+- `.coderabbit.yaml`: the CodeRabbit review config, with review rules for
+  each area. Update it when an area's rules change.
+- `renovate.json`: the dependency update config (see
+  [Image integrity](image-integrity.md)).
 
 ## `tests/`
 

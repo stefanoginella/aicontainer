@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/stefanoginella/aicontainer/security/advisories/new
+    about: Report it privately. Do not open a public issue. See SECURITY.md.
+  - name: Documentation
+    url: https://github.com/stefanoginella/aicontainer/tree/main/docs/user
+    about: The user guide, with troubleshooting.

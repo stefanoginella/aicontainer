@@ -212,5 +212,8 @@ The full release rules are in [Releasing](releasing.md).
 - Every `uses:` is pinned to a full commit SHA with a `# vX.Y.Z` comment, never to a tag. The reason: a moved upstream tag would run in a job that holds the OIDC token and package write permission.
 - Renovate (`helpers:pinGitHubActionDigests`) bumps the SHA and the comment together.
 - A tool that a workflow downloads is pinned by version and sha256, and the step checks the sha256 before it runs the tool. Example: the ShellCheck step in `smoke.yml` (see [Development](development.md)). Never use the copy that the runner image happens to have.
+- The release jobs run in the `release` environment, which admits only `v*` tag refs (see [Releasing](releasing.md#permissions)).
+- A workflow that gives a required check has no path filter on `pull_request`. A filtered workflow never reports, and the check stays pending. `rebuild.yml` decides in its `changes` job whether a pull request builds the image. Its `gate` job (the `rebuild gate` check) runs after every result, because GitHub counts a skipped required check as a pass.
+- `lint.yml` runs actionlint (`.github/actionlint.yaml`) and zizmor (`.github/zizmor.yml`) on every pull request. Fix a finding. Ignore one only with a comment that tells why, as the existing entries do.
 
-Guarded by the action-pin check in `tests/test-aic-host-security.sh`.
+Guarded by the action-pin check and the rebuild gate, lint, and release-environment checks in `tests/test-aic-host-security.sh`.

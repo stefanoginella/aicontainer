@@ -1,0 +1,7 @@
+# zizmor config (.github/workflows/lint.yml): every action is pinned by its
+# full commit ID. tests/test-aic-host-security.sh checks the same rule.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin

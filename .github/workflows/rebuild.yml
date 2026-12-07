@@ -22,17 +22,11 @@ on:
       - scripts/**
       - .github/workflows/rebuild.yml
       - .github/workflows/smoke.yml
+  # Every pull request runs this workflow, so the "rebuild gate" check that
+  # the "Require checks on main" ruleset requires always reports. A path
+  # filter here would leave that check pending forever on a docs-only pull
+  # request. The `changes` job holds the pull request path list instead.
   pull_request:
-    paths:
-      - template/**
-      - aic
-      - lib/**
-      - tests/**
-      - package.json
-      - scripts/**
-      - .github/workflows/rebuild.yml
-      - .github/workflows/smoke.yml
-      - .github/workflows/release.yml
   workflow_dispatch:
 
 permissions:
@@ -46,7 +40,48 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides whether the image builds. A pull request builds it only when it
+  # touches one of the paths below: the push paths above, plus release.yml.
+  # Every other event builds. A renamed file counts by its old and its new
+  # path. When GitHub cannot list every file, the image builds.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      image: ${{ steps.paths.outputs.image }}
+    steps:
+      - name: Decide whether the image builds
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          image=false
+          if [ "$EVENT" != pull_request ] || [ "$CHANGED_FILES" -ge 3000 ]; then
+            image=true
+          else
+            files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" \
+              --jq '.[] | .filename, (.previous_filename // empty)')
+            while IFS= read -r file; do
+              case "$file" in
+                template/*|lib/*|tests/*|scripts/*|aic|package.json) image=true ;;
+                .github/workflows/rebuild.yml|.github/workflows/smoke.yml) image=true ;;
+                .github/workflows/release.yml) image=true ;;
+              esac
+            done <<<"$files"
+          fi
+          echo "image=$image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: changes
+    if: needs.changes.outputs.image == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,6 +104,41 @@ jobs:
   smoke:
     needs: build
     uses: ./.github/workflows/smoke.yml
+
+  gate:
+    # The check that the "Require checks on main" ruleset requires. GitHub
+    # counts a skipped required check as a pass, so this job runs on every
+    # pull request result (`always()`, also after a cancel) and checks the
+    # results itself: build and smoke both succeed when the image builds,
+    # and both are skipped when it does not.
+    name: rebuild gate
+    if: always() && github.event_name == 'pull_request'
+    needs: [changes, build, smoke]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check the build and smoke results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          IMAGE: ${{ needs.changes.outputs.image }}
+          BUILD: ${{ needs.build.result }}
+          SMOKE: ${{ needs.smoke.result }}
+        run: |
+          set -euo pipefail
+          echo "changes=$CHANGES image=$IMAGE build=$BUILD smoke=$SMOKE"
+          if [ "$CHANGES" != success ]; then
+            echo "FAIL: the changes job did not succeed"
+            exit 1
+          fi
+          case "$IMAGE" in
+            true) want=success ;;
+            false) want=skipped ;;
+            *) echo "FAIL: the changes job gave no image decision"; exit 1 ;;
+          esac
+          if [ "$BUILD" != "$want" ] || [ "$SMOKE" != "$want" ]; then
+            echo "FAIL: build and smoke must both be $want"
+            exit 1
+          fi
 
   publish:
     # Refresh `:latest` and the weekly tag on every push to main that touches

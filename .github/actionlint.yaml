@@ -1,0 +1,14 @@
+# actionlint config (.github/workflows/lint.yml).
+paths:
+  # actionlint 1.7.12 does not know the `queue` key of `concurrency` yet.
+  .github/workflows/rebuild.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'
+  .github/workflows/release.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'
+  # The smoke steps pass scripts in single quotes to `bash -lc` and
+  # `docker exec`. The inner shell expands them, as intended.
+  .github/workflows/smoke.yml:
+    ignore:
+      - 'SC2016:'

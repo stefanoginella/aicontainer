@@ -1,0 +1,71 @@
+name: lint
+
+# The workflow files. actionlint checks their syntax, their expressions, and
+# the shell of each run: block with the pinned ShellCheck
+# (.github/actionlint.yaml). zizmor audits their security with the commit-pin
+# policy of .github/zizmor.yml. Each tool is pinned by version and sha256, and
+# the step checks the sha256 before it runs the tool. The ShellCheck pin is the
+# one of smoke.yml; tests/test-aic-host-security.sh keeps the two equal.
+#
+# No path filter: the "Require checks on main" ruleset requires this check,
+# and a filtered workflow would leave it pending on other pull requests.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workflows:
+    name: actionlint and zizmor
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the pinned tools
+        env:
+          SHELLCHECK_VERSION: v0.11.0
+          SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          ZIZMOR_VERSION: v1.33.1
+          ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lint-tools"
+          cd "$RUNNER_TEMP/lint-tools"
+          curl -fsSL --proto '=https' --tlsv1.2 -o shellcheck.tar.xz \
+            "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          echo "$SHELLCHECK_SHA256  shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf shellcheck.tar.xz --strip-components=1 "shellcheck-${SHELLCHECK_VERSION}/shellcheck"
+          curl -fsSL --proto '=https' --tlsv1.2 -o actionlint.tar.gz \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "$ACTIONLINT_SHA256  actionlint.tar.gz" | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+          curl -fsSL --proto '=https' --tlsv1.2 -o zizmor.tar.gz \
+            "https://github.com/zizmorcore/zizmor/releases/download/${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$ZIZMOR_SHA256  zizmor.tar.gz" | sha256sum -c -
+          tar -xzf zizmor.tar.gz zizmor
+          ./shellcheck --version
+          ./actionlint -version
+          ./zizmor --version
+
+      # -pyflakes= turns off the pyflakes of the runner image: no run: block
+      # holds Python.
+      - name: actionlint
+        run: '"$RUNNER_TEMP/lint-tools/actionlint" -color -shellcheck="$RUNNER_TEMP/lint-tools/shellcheck" -pyflakes='
+
+      # Online audits too (impostor commits, known-vulnerable actions): the
+      # read-only job token is enough for them.
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/lint-tools/zizmor" --no-progress .'

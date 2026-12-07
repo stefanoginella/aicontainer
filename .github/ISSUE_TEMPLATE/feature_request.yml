@@ -1,0 +1,32 @@
+name: Feature request
+description: Propose a new feature or a change to an existing one.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        aicontainer is deliberately small. Read [Changes that we do not merge](https://github.com/stefanoginella/aicontainer/blob/main/docs/contributing/development.md#changes-that-we-do-not-merge) first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What do you want to do, and what stops you now?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should aic or the container do?
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: Effect on the sandbox
+      description: Does the change give the agent more access to the host, the network, or Docker? See the [threat model](https://github.com/stefanoginella/aicontainer/blob/main/docs/user/security.md).
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other solutions that you considered, for example a project override.

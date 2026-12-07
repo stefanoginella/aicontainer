@@ -148,8 +148,8 @@ Bugs, ideas, and pull requests are welcome. Read
 loop, and what we do not merge. By participating, you agree to the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
-Do not open a public issue for a security finding. Use the
-[private security advisory flow](https://github.com/stefanoginella/aicontainer/security/advisories/new).
+Do not open a public issue for a security finding. Report it privately, as
+[SECURITY.md](SECURITY.md) tells.
 
 ## License
 

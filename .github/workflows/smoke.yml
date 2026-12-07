@@ -326,6 +326,8 @@ jobs:
           # hash. The path-unique value is only in the gitignored, host-written
           # .devcontainer/.env, and the direct start above must have used it.
           line='name: ${AIC_PROJECT_NAME:?run aic up or aic sync}'
+          # The || branch fails when either check fails, as intended.
+          # shellcheck disable=SC2015
           [ "$(grep -cE '^name[[:space:]]*:' .devcontainer/docker-compose.yml)" = 1 ] \
             && grep -Fqx "$line" .devcontainer/docker-compose.yml \
             || { echo "FAIL: committed Compose file does not hold exactly the managed name line"; exit 1; }
@@ -1418,7 +1420,6 @@ jobs:
       - name: Smoke test - prompt/code persistence is project-isolated
         working-directory: /tmp/proj
         run: |
-          marker=AIC_PROJECT_A_INJECTION
           devcontainer exec --workspace-folder . bash -lc '
             set -euo pipefail
             marker=AIC_PROJECT_A_INJECTION
