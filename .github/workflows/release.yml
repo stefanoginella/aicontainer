@@ -143,6 +143,9 @@ jobs:
         with:
           node-version: '26'
           registry-url: 'https://registry.npmjs.org'
+          # This job publishes. A cache that a pull request run wrote must
+          # never reach it.
+          package-manager-cache: false
 
       - name: Check immutable npm version
         id: npm_version

@@ -168,8 +168,12 @@ jobs:
           for test in tests/*.mjs; do
             node "$test"
           done
+      # Install the range that package.json declares: the one that users get
+      # with `npm install -g aicontainer`. The package ships no lockfile, so
+      # there is none to install from: the comment silences zizmor's
+      # adhoc-packages finding for this line only.
       - name: Install devcontainer CLI
-        run: npm install -g @devcontainers/cli@latest
+        run: npm install -g "@devcontainers/cli@$(node -p "require('./package.json').dependencies['@devcontainers/cli']")" # zizmor: ignore[adhoc-packages]
       - name: Stage a throwaway project (exercises `aic init --build`)
         run: |
           mkdir -p /tmp/proj/.devcontainer "$HOME/.local/bin"
