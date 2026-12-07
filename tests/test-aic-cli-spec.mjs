@@ -41,7 +41,7 @@ function aic(...args) {
   return run(AIC, args);
 }
 
-const hasCommand = name => run('sh', ['-c', `command -v ${name}`]).status === 0;
+const hasCommand = name => run('sh', ['-c', 'command -v "$1"', 'sh', name]).status === 0;
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const hasWord = (text, w) => new RegExp(`(^|[^A-Za-z0-9_-])${escapeRe(w)}($|[^A-Za-z0-9_-])`).test(text);
 
@@ -211,6 +211,11 @@ test('completion binds both aic and aicontainer', () => {
   assert.match(completionScript('zsh'), /^#compdef aic aicontainer$/m);
   assert.match(completionScript('zsh'), /^compdef _aic aic aicontainer 2>\/dev\/null$/m);
   assert.match(completionScript('fish'), /^for cmd in aic aicontainer$/m);
+});
+
+test('fish completion quotes a backslash and a quote', () => {
+  const commands = [{ name: 'demo', description: String.raw`back\slash it's\ ` }];
+  assert.match(completionScript('fish', commands), /-d 'back\\\\slash it\\'s\\\\ '$/m);
 });
 
 test('bash completion offers the right words', () => {
