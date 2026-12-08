@@ -15,9 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- **Only a `v*` tag can publish to npm and GHCR.** The release jobs run in a
-  GitHub environment that admits only `v*` tag refs, and the npm trusted
-  publisher names that environment. (release workflow)
+- **Only a `v*` tag can publish to npm or push a version image.** The release
+  jobs run in a GitHub environment that admits only `v*` tag refs, and the npm
+  trusted publisher names that environment. Pushes to `main` still refresh
+  GHCR `:latest`. (release workflow)
 - **CI audits the workflows with actionlint and zizmor.** Every pull request
   runs both tools, pinned by checksum, and must pass them. (workflows)
 - **A new `SECURITY.md` tells how to report a vulnerability.** It also lists

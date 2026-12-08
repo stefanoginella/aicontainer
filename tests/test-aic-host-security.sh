@@ -1059,6 +1059,11 @@ for job in publish github-release; do
     <(awk -v j="  $job:" '$0 == j { on = 1; next } on && /^  [A-Za-z0-9_-]+:/ { on = 0 } on { print }' "$ROOT/.github/workflows/release.yml") \
     || fail "release.yml $job job does not run in the release environment"
 done
+# npm checks the workflow and the environment, not the job. So only the
+# publish job may request an OIDC token.
+id_token_jobs=$(awk '/^  [A-Za-z0-9_-]+:[[:space:]]*$/ { job = $1 } /^[[:space:]]+id-token:[[:space:]]*write/ { print job }' "$ROOT/.github/workflows/release.yml")
+[ "$id_token_jobs" = "publish:" ] \
+  || fail "release.yml must give id-token: write to the publish job only, got: ${id_token_jobs//$'\n'/ }"
 # Publish jobs hold the npm OIDC token and GHCR package write. A tag ref lets
 # whoever moves the upstream tag run code there, so every action is pinned to
 # a full commit SHA, with the version as a comment for Renovate.

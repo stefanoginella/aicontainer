@@ -149,7 +149,8 @@ loop, and what we do not merge. By participating, you agree to the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
 Do not open a public issue for a security finding. Report it privately, as
-[SECURITY.md](SECURITY.md) tells.
+[SECURITY.md](https://github.com/stefanoginella/aicontainer/blob/main/SECURITY.md)
+tells.
 
 ## License
 

@@ -9,7 +9,9 @@ it does not protect.
 
 Only the latest release gets fixes. Before you report, update the CLI and the
 image: run `npm update -g aicontainer`, then `aic sync` and `aic rebuild` in
-the project ([Updating](docs/user/updating.md#update-aicontainer)).
+the project ([Updating](docs/user/updating.md#update-aicontainer)). If the
+project still uses OpenCode 1, first do the backup steps in
+[Upgrade an existing OpenCode 1 project](docs/user/updating.md#upgrade-an-existing-opencode-1-project).
 
 ## Report a vulnerability
 

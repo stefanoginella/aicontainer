@@ -199,8 +199,11 @@ The guard steps reject a tag when:
   release-environment check in `tests/test-aic-host-security.sh`.
 - The npm trusted publisher (npmjs.com, package settings) names the
   `release.yml` workflow and the `release` environment. npm then refuses an
-  OIDC token from another workflow or job. When you rename the workflow or
-  the environment, update the trusted publisher in the same release.
+  OIDC token from another workflow or environment. npm does not check the
+  job: any job in `release.yml` that uses the `release` environment and has
+  `id-token: write` can publish. So give `id-token: write` only to the
+  publish job. When you rename the workflow or the environment, update the
+  trusted publisher in the same release.
 
 ### Repository settings
 

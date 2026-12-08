@@ -59,9 +59,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build, smoke]
     # The `release` environment admits only `v*` tag refs, before any step
-    # runs. The npm trusted publisher names this environment (see
-    # docs/contributing/releasing.md), so an OIDC token from any other job or
-    # ref cannot publish to npm.
+    # runs. The npm trusted publisher names this workflow and this
+    # environment, so an OIDC token from another workflow or environment
+    # cannot publish to npm. npm does not check the job: keep `id-token: write`
+    # on this job only (docs/contributing/releasing.md).
     environment: release
     # rebuild.yml mutates the same GHCR repository. This cross-workflow lock
     # covers the immutable-tag check/build and the final :latest promotion,
