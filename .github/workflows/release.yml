@@ -58,6 +58,12 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     needs: [build, smoke]
+    # The `release` environment admits only `v*` tag refs, before any step
+    # runs. The npm trusted publisher names this workflow and this
+    # environment, so an OIDC token from another workflow or environment
+    # cannot publish to npm. npm does not check the job: keep `id-token: write`
+    # on this job only (docs/contributing/releasing.md).
+    environment: release
     # rebuild.yml mutates the same GHCR repository. This cross-workflow lock
     # covers the immutable-tag check/build and the final :latest promotion,
     # closing the check-then-push race with security-refresh publishes.
@@ -138,6 +144,9 @@ jobs:
         with:
           node-version: '26'
           registry-url: 'https://registry.npmjs.org'
+          # This job publishes. A cache that a pull request run wrote must
+          # never reach it.
+          package-manager-cache: false
 
       - name: Check immutable npm version
         id: npm_version
@@ -479,6 +488,7 @@ jobs:
   github-release:
     runs-on: ubuntu-latest
     needs: [publish]
+    environment: release
     permissions:
       contents: write
     env:

@@ -193,6 +193,29 @@ The guard steps reject a tag when:
 - Only the GitHub Release job has `contents: write`.
 - Only the publish job has `packages: write` and OIDC `id-token: write`.
 - Every checkout uses `persist-credentials: false`.
+- The publish job and the GitHub Release job run in the `release`
+  environment. Its deployment policy admits only `v*` tag refs, so GitHub
+  stops these jobs on any other ref before a step runs. Guarded by the
+  release-environment check in `tests/test-aic-host-security.sh`.
+- The npm trusted publisher (npmjs.com, package settings) names the
+  `release.yml` workflow and the `release` environment. npm then refuses an
+  OIDC token from another workflow or environment. npm does not check the
+  job: any job in `release.yml` that uses the `release` environment and has
+  `id-token: write` can publish. So give `id-token: write` only to the
+  publish job. When you rename the workflow or the environment, update the
+  trusted publisher in the same release.
+
+### Repository settings
+
+These GitHub settings back the rules on this page. They are not in the
+repository, so check them when a release behaves unexpectedly:
+
+- The `release tags` ruleset blocks the update and the deletion of `v*`
+  tags. You can create a tag, but not move or delete it.
+- The `Protect main` ruleset blocks force-pushes to `main` and its deletion.
+- The `Require checks on main` ruleset requires the `rebuild gate` and the
+  `actionlint and zizmor` checks on a pull request. The repository admin can
+  bypass it, so `git push --follow-tags` of the release commit still works.
 
 ## Concurrency (internal)
 

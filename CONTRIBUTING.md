@@ -18,10 +18,8 @@ AI coding agents: start at [AGENTS.md](AGENTS.md).
 
 ## Reporting security issues
 
-Do **not** open a public issue for a security finding. Use **GitHub's private
-security advisory** flow on this repository (Security → Advisories → "Report
-a vulnerability"). Only the maintainer can see it. We acknowledge reports in
-72 hours.
+Do **not** open a public issue for a security finding. Report it privately:
+[SECURITY.md](SECURITY.md) tells how, what to include, and what is in scope.
 
 ## Code of conduct
 

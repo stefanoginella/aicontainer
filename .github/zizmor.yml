@@ -1,0 +1,13 @@
+# zizmor config (.github/workflows/lint.yml): every action is pinned by its
+# full commit ID. tests/test-aic-host-security.sh checks the same rule.
+rules:
+  # The smoke suite is called as ./.github/workflows/smoke.yml, the same
+  # commit as the caller. tests/test-aic-host-security.sh requires exactly
+  # this thin call, and actionlint does not know the newer self-repository
+  # syntax yet.
+  self-repository:
+    disable: true
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin

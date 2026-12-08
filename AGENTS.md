@@ -23,7 +23,7 @@ repository is a security boundary. The threat model is
 - `tests/` — host CLI and privileged-helper regression tests.
 - `.github/workflows/` — `rebuild.yml` (security-refresh track, `:latest`),
   `release.yml` (release track, `v*` tags), `smoke.yml` (shared smoke suite,
-  `workflow_call` only).
+  `workflow_call` only), `lint.yml` (actionlint and zizmor).
 - `docs/user/` — the user guide. The npm package ships it.
   `docs/user/agent-setup.md` is the setup procedure for an AI agent on the
   host. `docs/contributing/` — the contributor guide.

@@ -150,7 +150,11 @@ never uses the ShellCheck of the runner. To change the version:
 1. Open an issue first if the change is more than a few lines. It is easier
    to agree on the approach before you write the code.
 2. Make a branch from `main`. Keep each PR focused: one logical change per PR.
-3. Make sure that CI passes.
+3. Make sure that CI passes. A pull request needs the `rebuild gate` and the
+   `actionlint and zizmor` checks. The pull request title becomes the squash
+   commit, so write it as a Conventional Commit.
+   - `lint.yml` runs actionlint and zizmor on the workflow files. To run
+     actionlint locally: `actionlint` in the repository root.
    - The pinned ShellCheck and the host CLI and privileged-helper tests in
      `tests/` run first.
    - Then `rebuild.yml` and `release.yml` call the real-devcontainer smoke

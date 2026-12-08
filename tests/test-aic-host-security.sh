@@ -1006,10 +1006,64 @@ for workflow in "$ROOT/.github/workflows/rebuild.yml" \
     uses: ./.github/workflows/smoke.yml" ] \
     || fail "$(basename "$workflow") smoke job is not the thin call to smoke.yml"
 done
-grep -Fq '.github/workflows/smoke.yml' <(awk '/^  pull_request:/,/^  workflow_dispatch:/' "$ROOT/.github/workflows/rebuild.yml") \
-  || fail "rebuild.yml pull_request paths omit smoke.yml"
-grep -Fq '.github/workflows/smoke.yml' <(awk '/^  push:/,/^  pull_request:/' "$ROOT/.github/workflows/rebuild.yml") \
+rebuild_workflow="$ROOT/.github/workflows/rebuild.yml"
+grep -Fq '.github/workflows/smoke.yml' <(awk '/^  push:/,/^  pull_request:/' "$rebuild_workflow") \
   || fail "rebuild.yml push paths omit smoke.yml"
+# The "Require checks on main" ruleset requires the "rebuild gate" check, so
+# every pull request runs rebuild.yml: a path filter would leave the check
+# pending. The changes job holds the pull request path list instead: every
+# push path, plus release.yml.
+pr_filter=$(awk '/^  pull_request:/ { on = 1; next } on && /^  [A-Za-z_]+:/ { on = 0 } on && /^    [^#[:space:]]/ { print }' "$rebuild_workflow")
+[ -z "$pr_filter" ] || fail "rebuild.yml pull_request has a filter: the required rebuild gate would stay pending"
+changes_job=$(awk '/^  changes:[[:space:]]*$/ { on = 1; next } on && /^  [A-Za-z0-9_-]+:/ { on = 0 } on { print }' "$rebuild_workflow")
+image_patterns=$(sed -nE 's/^[[:space:]]+([^[:space:]]+)\) image=true ;;$/\1/p' <<<"$changes_job")
+image_patterns=${image_patterns//|/$'\n'}
+push_paths=$(awk '/^  push:/ { on = 1; next } /^  pull_request:/ { on = 0 } on && /^      - / { print $2 }' "$rebuild_workflow")
+[ -n "$push_paths" ] || fail "rebuild.yml push paths not found"
+while IFS= read -r path; do
+  pattern=$path
+  [ "${path%/\*\*}" = "$path" ] || pattern="${path%\*\*}*"
+  grep -Fxq -- "$pattern" <<<"$image_patterns" \
+    || fail "rebuild.yml changes job does not build the image for push path $path"
+done <<<"$push_paths
+.github/workflows/release.yml"
+grep -Fxq "    if: needs.changes.outputs.image == 'true'" \
+  <(awk '/^  build:[[:space:]]*$/ { on = 1; next } on && /^  [A-Za-z0-9_-]+:/ { on = 0 } on { print }' "$rebuild_workflow") \
+  || fail "rebuild.yml build job does not follow the changes decision"
+# GitHub counts a skipped required check as a pass, so the gate runs after
+# every result and checks build and smoke itself.
+gate_job=$(awk '/^  gate:[[:space:]]*$/ { on = 1; next } on && /^  [A-Za-z0-9_-]+:/ { on = 0 } on { print }' "$rebuild_workflow")
+for want in '    name: rebuild gate' \
+  "    if: always() && github.event_name == 'pull_request'" \
+  '    needs: [changes, build, smoke]' \
+  '          if [ "$BUILD" != "$want" ] || [ "$SMOKE" != "$want" ]; then'; do
+  grep -Fxq -- "$want" <<<"$gate_job" || fail "rebuild.yml gate job lost: $want"
+done
+# lint.yml runs actionlint with the ShellCheck that smoke.yml pins.
+lint_workflow="$ROOT/.github/workflows/lint.yml"
+grep -Fxq '    name: actionlint and zizmor' "$lint_workflow" \
+  || fail "lint.yml lost the required 'actionlint and zizmor' check"
+grep -Eq '^    (paths|paths-ignore|branches):' <(awk '/^  pull_request:/ { on = 1; next } on && /^  [A-Za-z_]+:/ { on = 0 } on { print }' "$lint_workflow") \
+  && fail "lint.yml pull_request has a filter: the required check would stay pending"
+for key in SHELLCHECK_VERSION SHELLCHECK_SHA256; do
+  smoke_pin=$(sed -nE "s/^[[:space:]]+$key: ([^[:space:]]+)$/\\1/p" "$smoke_workflow")
+  lint_pin=$(sed -nE "s/^[[:space:]]+$key: ([^[:space:]]+)$/\\1/p" "$lint_workflow")
+  if [ -z "$smoke_pin" ] || [ "$smoke_pin" != "$lint_pin" ]; then
+    fail "lint.yml $key ($lint_pin) differs from smoke.yml ($smoke_pin)"
+  fi
+done
+# The release jobs run in the `release` environment, which admits only v* tag
+# refs and which the npm trusted publisher names.
+for job in publish github-release; do
+  grep -Fxq '    environment: release' \
+    <(awk -v j="  $job:" '$0 == j { on = 1; next } on && /^  [A-Za-z0-9_-]+:/ { on = 0 } on { print }' "$ROOT/.github/workflows/release.yml") \
+    || fail "release.yml $job job does not run in the release environment"
+done
+# npm checks the workflow and the environment, not the job. So only the
+# publish job may request an OIDC token.
+id_token_jobs=$(awk '/^  [A-Za-z0-9_-]+:[[:space:]]*$/ { job = $1 } /^[[:space:]]+id-token:[[:space:]]*write/ { print job }' "$ROOT/.github/workflows/release.yml")
+[ "$id_token_jobs" = "publish:" ] \
+  || fail "release.yml must give id-token: write to the publish job only, got: ${id_token_jobs//$'\n'/ }"
 # Publish jobs hold the npm OIDC token and GHCR package write. A tag ref lets
 # whoever moves the upstream tag run code there, so every action is pinned to
 # a full commit SHA, with the version as a comment for Renovate.

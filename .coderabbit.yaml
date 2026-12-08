@@ -1,0 +1,69 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit reviews pull requests on its free open-source plan. It reads
+# AGENTS.md as review guidelines by itself. The instructions below repeat the
+# rules that reviews need most, for each area. The full rules are in the
+# contributor guide page for each area (AGENTS.md, "Read before you change").
+
+language: "en-US"
+tone_instructions: "Be concise and direct. Only raise what the author should change; skip praise and restating the diff."
+
+reviews:
+  profile: "chill"
+  high_level_summary: true
+  poem: false
+  in_progress_fortune: false
+  sequence_diagrams: false
+  suggested_reviewers: false
+  auto_review:
+    enabled: true
+    drafts: false
+    # Renovate bumps pins: the CI checks and the PR body notes cover them.
+    ignore_usernames:
+      - "renovate[bot]"
+  path_instructions:
+    - path: "**"
+      instructions: |
+        aicontainer is a sandbox for AI tools in bypass / auto-approve mode. Most code is a
+        security boundary; the threat model is docs/user/security.md. When two implementations
+        are possible, ask for the more restrictive one. Flag anything that must not be
+        published: secrets, tokens, email addresses, home or machine paths, host names.
+    - path: "{aic,lib/aic/*.sh,lib/*.mjs}"
+      instructions: |
+        Host-side CLI and the pre-Docker gate. It runs on the user's host before the container
+        exists. Flag: trust of a value from the environment, the repository, or `docker info`
+        where docs/contributing/ says not to; a parse that fails open; a path that is not
+        resolved before a check; a check-then-use race. lib/ Node modules use only `node:`
+        built-ins. A change to a command, flag, exit code, `--json` member, or control file
+        needs docs/user/stability.md.
+    - path: "template/**"
+      instructions: |
+        Copied into every user project by `aic init` / `aic sync`. Changes go here, never in
+        .devcontainer/. Flag: a new capability, mount, sudoers entry, or network access; a
+        download in template/Dockerfile without a version and sha256 pin; root-run code
+        (post-create*.py, aic-firewall, aic-chown-volumes, aic-lock-user-config) that follows a
+        symlink or trusts a file the agent can write.
+    - path: "template/hooks/**"
+      instructions: |
+        Guardrail hooks. A change must not let a tool call write to .devcontainer/ or the Git
+        control paths, or read .env files, that the hook refuses today.
+    - path: ".github/workflows/*.yml"
+      instructions: |
+        Every `uses:` is pinned to a full commit SHA with a `# vX.Y.Z` comment. Untrusted event
+        fields (titles, bodies, branch names, commit messages) go through `env:`, never into a
+        `run:` block. Publishing jobs never run on a pull request. Checkout uses
+        `persist-credentials: false`. A downloaded tool is pinned by version and sha256. The
+        smoke suite lives once, in smoke.yml, on workflow_call only.
+    - path: "tests/**"
+      instructions: |
+        The tests guard security guarantees. Flag any change that makes an assertion weaker,
+        skips it, or deletes it, unless the pull request explains why the guarantee changed.
+    - path: "{docs/**/*.md,*.md}"
+      instructions: |
+        Docs are written in ASD-STE100 Simplified Technical English: short sentences, active
+        voice, imperative instructions, one term for one thing. Check that the text matches the
+        code in the same pull request. A rule lives in one place; other pages link to it.
+    - path: "CHANGELOG.md"
+      instructions: |
+        Keep a Changelog. A user-facing change adds a bullet under `## [Unreleased]`. A breaking
+        change goes under `### Changed` with a `Breaking:` headline and the migration step.

@@ -168,8 +168,12 @@ jobs:
           for test in tests/*.mjs; do
             node "$test"
           done
+      # Install the range that package.json declares: the one that users get
+      # with `npm install -g aicontainer`. The package ships no lockfile, so
+      # there is none to install from: the comment silences zizmor's
+      # adhoc-packages finding for this line only.
       - name: Install devcontainer CLI
-        run: npm install -g @devcontainers/cli@latest
+        run: npm install -g "@devcontainers/cli@$(node -p "require('./package.json').dependencies['@devcontainers/cli']")" # zizmor: ignore[adhoc-packages]
       - name: Stage a throwaway project (exercises `aic init --build`)
         run: |
           mkdir -p /tmp/proj/.devcontainer "$HOME/.local/bin"
@@ -326,6 +330,8 @@ jobs:
           # hash. The path-unique value is only in the gitignored, host-written
           # .devcontainer/.env, and the direct start above must have used it.
           line='name: ${AIC_PROJECT_NAME:?run aic up or aic sync}'
+          # The || branch fails when either check fails, as intended.
+          # shellcheck disable=SC2015
           [ "$(grep -cE '^name[[:space:]]*:' .devcontainer/docker-compose.yml)" = 1 ] \
             && grep -Fqx "$line" .devcontainer/docker-compose.yml \
             || { echo "FAIL: committed Compose file does not hold exactly the managed name line"; exit 1; }
@@ -1418,7 +1424,6 @@ jobs:
       - name: Smoke test - prompt/code persistence is project-isolated
         working-directory: /tmp/proj
         run: |
-          marker=AIC_PROJECT_A_INJECTION
           devcontainer exec --workspace-folder . bash -lc '
             set -euo pipefail
             marker=AIC_PROJECT_A_INJECTION
