@@ -548,7 +548,7 @@ ARG POWERLEVEL10K_COMMIT=00919c410b0b831044202028b0d77caa1a3a2f5a
 # renovate: datasource=git-refs depName=https://github.com/zsh-users/zsh-autosuggestions branch=master
 ARG ZSH_AUTOSUGGESTIONS_COMMIT=85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5
 # renovate: datasource=git-refs depName=https://github.com/zsh-users/zsh-syntax-highlighting branch=master
-ARG ZSH_SYNTAX_HIGHLIGHTING_COMMIT=e6683f20e5c38d3e5447f45845d04ddda75d0f23
+ARG ZSH_SYNTAX_HIGHLIGHTING_COMMIT=0c549153c86faeac6078497c9c34a4abb11da001
 RUN set -eu; \
     test -f /home/vscode/.oh-my-zsh/oh-my-zsh.sh; \
     fetch_commit() { \
