@@ -95,6 +95,8 @@ Rules for a program:
 
 - Give `--with` and `--shell` to `aic init`. Then aic shows no prompt. When
   stdin is not a terminal, aic shows no prompt and uses all tools and `zsh`.
+- `aic sync` keeps the tool and shell choices from `containerEnv` unless you
+  supply `--with` or `--shell`. VS Code settings do not change these choices.
 - Give `--yes` to `aic destroy`. Without it, `aic destroy` asks for
   confirmation. When stdin is not a terminal, it removes nothing and gives
   exit code 1 (a refused confirmation).
@@ -107,6 +109,8 @@ Rules for a program:
   configuration. It also checks the mounts of the running devcontainer.
 - `aic preflight` reports the configured Docker access mode and checks the
   running proxy. A pending change takes effect when the proxy is recreated.
+- `aic preflight` and `aic up` describe the [network policy](security.md#sandboxed).
+  The reports do not verify the cloud metadata or link-local rules.
 - Each command refuses an argument that the table does not name, with exit
   code 2.
 - After `--`, `aic up` and `aic rebuild` refuse every other `devcontainer up`

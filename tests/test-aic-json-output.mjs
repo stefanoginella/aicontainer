@@ -325,6 +325,24 @@ test('status --json reports the same state as the text', () => {
   assert.equal(obj.sessions_volume, 'absent');
 });
 
+test('status reads only containerEnv and sync refuses unreadable selections', () => {
+  const dir = newProject(path.join(scratch, 'selection'));
+  const file = path.join(dir, '.devcontainer', 'devcontainer.json');
+  const comment = '// "AIC_TOOLS": "opencode", "AIC_SHELL": "fish"\n';
+  fs.writeFileSync(file, comment + fs.readFileSync(file, 'utf8'));
+  const { obj } = both(dir, 'status');
+  assert.deepEqual(obj.tools, ['codex']);
+  assert.equal(obj.shell, 'zsh');
+
+  fs.writeFileSync(file, '{');
+  const sync = run(dir, ['sync']);
+  assert.equal(sync.status, 1);
+  assert.match(sync.stderr, /cannot read containerEnv.AIC_TOOLS/);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{');
+  const repair = run(dir, ['sync', '--with', 'codex', '--shell', 'bash']);
+  assert.equal(repair.status, 0, repair.stderr);
+});
+
 test('status finds the container when docker ps lists more than one', () => {
   const { text, obj } = both(project, 'status', { AIC_FAKE_PS: 'c0ffee000001' });
   assert.equal(text.status, 0, text.stderr);
@@ -377,6 +395,19 @@ test('preflight explains VS Code credential sharing and the CLI-only workflow', 
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /VS Code attachment.*SSH agent.*host HTTPS Git credentials.*raw host Git config/);
   assert.match(res.stdout, /fresh container.*'aic shell' or 'aic run'/);
+});
+
+test('preflight distinguishes startup policy from verified network protection', () => {
+  const dir = newProject(path.join(scratch, 'network'));
+  for (const declared of [false, true]) {
+    if (declared) fs.writeFileSync(path.join(dir, '.devcontainer', 'firewall-enable'), '');
+    const res = run(dir, ['preflight'], { AIC_FAKE_OFFLINE: '1' });
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stdout, /cloud metadata and link-local block: unverified/);
+    assert.match(res.stdout, /live firewall state unknown/);
+    assert.doesNotMatch(res.stdout, /metadata excepted|each start applies|container not running/);
+    assert.match(res.stdout, declared ? /Startup stops if installation fails/ : /warns and continues/);
+  }
 });
 
 test('preflight distinguishes configured bind mounts, running mounts and unavailable state', () => {

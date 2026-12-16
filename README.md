@@ -31,8 +31,9 @@ each incident.
   between projects. Transcripts, memory, and settings stay per project.
 - **Validated before start.** `aic` checks the managed files and the fully
   resolved Compose model before Docker starts anything.
-- **Network controls.** Each start applies the cloud metadata and link-local
-  block. Projects can also [require an outbound allowlist](docs/user/network-allowlist.md).
+- **Network controls.** Each start tries to block cloud metadata and link-local
+  traffic. By default, a failure gives a warning and startup continues.
+  Projects can also [require an outbound allowlist](docs/user/network-allowlist.md).
 - **Shared guardrail hook.** One PreToolUse hook refuses obvious `.env` reads,
   `curl | sh`, and writes to the sandbox control files, in all three tools.
 
@@ -112,7 +113,7 @@ files and writes them after you approve. See
 | Host Git and tool config | Read-only, sanitized preferences. VS Code can also copy the raw host Git config. |
 | Host Docker daemon | **No object access** by default. `--docker-read` and `--docker` are opt-ins. |
 | `.env*` files in the project | **Best-effort block only.** Keep secrets that you cannot lose out of the project directory. |
-| Outbound network | **Mostly open** by default. Metadata endpoints are blocked. Opt in to the [allowlist](docs/user/network-allowlist.md). |
+| Outbound network | **Mostly open** by default. The metadata block is best effort. Opt in to the [allowlist](docs/user/network-allowlist.md). |
 
 Run `aic preflight` to print this for your actual project. The full table and
 the threat model are in [Security](docs/user/security.md).

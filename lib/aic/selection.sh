@@ -105,15 +105,13 @@ prompt_tools () {
   echo "$result"
 }
 
+read_aic_selection () {
+  [ -f .devcontainer/devcontainer.json ] || return 0
+  aic_helper selection "$1" || die "cannot read containerEnv.$1 from .devcontainer/devcontainer.json; check the file or run 'aic sync --with <tools> --shell <shell>'"
+}
+
 read_aic_tools () {
-  # Read containerEnv.AIC_TOOLS from .devcontainer/devcontainer.json.
-  # Empty output if the field isn't set (older projects).
-  local file=".devcontainer/devcontainer.json"
-  [ -f "$file" ] || return 0
-  local v
-  v="$(sed -n 's/.*"AIC_TOOLS"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$file")"
-  v=${v%%$'\n'*}
-  [ -z "$v" ] || printf '%s\n' "$v"
+  read_aic_selection AIC_TOOLS
 }
 
 # ---------------------------------------------------------------------------
@@ -201,12 +199,5 @@ prompt_shell () {
 }
 
 read_aic_shell () {
-  # Read containerEnv.AIC_SHELL from .devcontainer/devcontainer.json.
-  # Empty output if the field isn't set (older projects).
-  local file=".devcontainer/devcontainer.json"
-  [ -f "$file" ] || return 0
-  local v
-  v="$(sed -n 's/.*"AIC_SHELL"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$file")"
-  v=${v%%$'\n'*}
-  [ -z "$v" ] || printf '%s\n' "$v"
+  read_aic_selection AIC_SHELL
 }

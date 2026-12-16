@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Network reports flag unverified cloud metadata protection.** `aic preflight`
+  and `aic up` explain what happens if the firewall rules fail to install.
+- **`aic sync` preserves tool and shell choices across editor changes.** It
+  reads only `containerEnv`, as do `aic status` and `aic shell`.
+
 ### Security
 
 - **Only a `v*` tag can publish to npm or push a version image.** The release

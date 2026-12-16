@@ -157,21 +157,23 @@ print_boundary_summary () {
   esac
 
   printf "\n  %sNetwork%s\n" "$b" "$rst"
-  printf "    %seach start applies the cloud metadata and link-local block%s\n" "$dim" "$rst"
+  printf "    %scloud metadata and link-local block: unverified by this report%s\n" "$dim" "$rst"
   if [ "$declared" -eq 1 ]; then
-    printf "    firewall declared by .devcontainer/firewall-enable: enabled on every container start\n"
+    printf "    .devcontainer/firewall-enable requires the allowlist on every start. Startup stops if installation fails.\n"
+  else
+    printf "    Startup tries to install the block. If it fails, startup warns and continues.\n"
   fi
   case "$net" in
     on)
       printf "    %s* firewall ENABLED%s  (default DROP + curated allowlist active)\n" "$b" "$rst"
       ;;
     unknown)
-      printf "    %s! full outbound by default%s: internet and your LAN (metadata excepted, see above)\n" "$y" "$rst"
-      printf "    %s(container not running: live firewall state unknown)%s\n" "$dim" "$rst"
+      printf "    %s! full outbound by default%s: internet and your LAN\n" "$y" "$rst"
+      printf "    %s(live firewall state unknown)%s\n" "$dim" "$rst"
       printf "    lock down:  aic shell  ->  sudo aic-firewall enable\n"
       ;;
     *)
-      printf "    %s! FULL OUTBOUND%s: reaches the internet and your LAN (metadata excepted, see above)\n" "$r" "$rst"
+      printf "    %s! FULL OUTBOUND%s: reaches the internet and your LAN\n" "$r" "$rst"
       printf "    lock down per-project:  aic shell  ->  sudo aic-firewall enable\n"
       printf "    or on every start:      touch .devcontainer/firewall-enable && aic rebuild\n"
       ;;

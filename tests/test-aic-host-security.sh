@@ -1814,6 +1814,16 @@ grep -q '"claude-code.allowDangerouslySkipPermissions": false' \
 grep -q '"editor.wordWrap": "on"' "$TMP/settings/.devcontainer/devcontainer.json" \
   || fail "non-conflicting project setting was dropped"
 
+# Editor environment keys precede containerEnv in the generated JSONC.
+printf '%s\n' '{"terminal.integrated.env.linux":{"AIC_TOOLS":"opencode","AIC_SHELL":"fish"}}' \
+  > "$TMP/settings/.devcontainer/vscode-settings.json"
+(cd "$TMP/settings" && AIC_HOME="$ROOT" "$ROOT/aic" sync --with codex --shell bash >/dev/null)
+settings_before=$(cat "$TMP/settings/.devcontainer/devcontainer.json")
+grep -q '"AIC_SHELL": "fish"' <<<"$settings_before" || fail "editor environment was dropped"
+(cd "$TMP/settings" && AIC_HOME="$ROOT" "$ROOT/aic" sync >/dev/null)
+[ "$settings_before" = "$(cat "$TMP/settings/.devcontainer/devcontainer.json")" ] \
+  || fail "sync took the tool or shell selection from VS Code settings"
+
 # Switching build -> pull removes every managed build artifact and stays pull.
 new_project "$TMP/mode"
 (cd "$TMP/mode" && AIC_HOME="$ROOT" "$ROOT/aic" sync --build >/dev/null)
@@ -3920,6 +3930,10 @@ args_rc() { local rc=0; gate_run "$TMP/args" "$ROOT/aic" "$@" </dev/null >/dev/n
 : > "$log"
 [ "$(args_rc up -- --log-level debug --log-format=json --terminal-columns 120 --terminal-rows=40)" = 0 ] \
   || fail "up refused the allowed devcontainer up options"
+out=$(gate_run "$TMP/args" "$ROOT/aic" up </dev/null)
+grep -Fq 'cloud metadata and link-local block: unverified' <<<"$out" \
+  || fail "up did not distinguish the metadata block from a verified rule"
+grep -Fq 'metadata excepted' <<<"$out" && fail "up guaranteed the metadata block"
 grep -Fq 'devcontainer <up> <--workspace-folder> <.> <--log-level> <debug> <--log-format> <json> <--terminal-columns> <120> <--terminal-rows> <40>' "$log" \
   || fail "up did not pass the allowed options to devcontainer up: $(cat "$log")"
 : > "$log"

@@ -31,7 +31,7 @@ running proxy with a recognized configuration.
 | `.env*` files | **Best-effort only.** The `.env` file of your project is physically in `/workspace`. The [PreToolUse hook](whats-in-the-box.md) refuses the obvious reads. But the hook matches file names in the tool call, so it is not a boundary. Keep secrets that you cannot lose out of the project directory. |
 | Session transcripts, prompt history, auto memory, user-level skills/plugins | They persist in a **path-unique per-project volume**. aic never writes them back to your host home or shares them with another checkout. aic resets user-level instructions, settings, Claude rules, and Claude MCP servers on each create. See [Multi-project model](multi-project.md). |
 | Host Docker daemon | **Object APIs are off by default.** Only proxy ping/version stay available. `--docker-read` opts into sensitive object/inspect/log/file APIs. `--docker` opts into read-write control of the host daemon for testcontainers / in-container Compose. See [Threat model](#threat-model). |
-| **Outbound network** | **Mostly open by default.** The container can reach the internet, your LAN, and services on your host machine. This includes services bound to `127.0.0.1`, through `host.docker.internal` on Docker Desktop and OrbStack. aic applies the cloud metadata and link-local block on every start, including a restart of the same container. To restrict the rest, opt in to the [network allowlist](network-allowlist.md). A committed `.devcontainer/firewall-enable` turns it on at every start. |
+| **Outbound network** | **Mostly open by default.** The container can reach the internet, your LAN, and services on your host machine. This includes services bound to `127.0.0.1`, through `host.docker.internal` on Docker Desktop and OrbStack. aic tries to install the cloud metadata and link-local block on every start, including a restart of the same container. To restrict the rest, opt in to the [network allowlist](network-allowlist.md). A committed `.devcontainer/firewall-enable` turns it on at every start. |
 
 The full reasons are in [Threat model](#threat-model). Give the most attention
 to the network row.
@@ -80,7 +80,7 @@ to the network row.
   - Scoped sudo exposes only fixed-purpose wrappers with hardcoded
     destinations. The volume helper also proves that each target is an
     ordinary named volume on the current container.
-- **Cloud metadata / link-local.** Every start applies drop rules for these ranges:
+- **Cloud metadata / link-local.** Each start tries to block these ranges:
   - IPv4 link-local (`169.254.0.0/16`)
   - Alibaba metadata (`100.100.100.200`)
   - IPv6 link-local (`fe80::/10`)
@@ -88,6 +88,8 @@ to the network row.
 
   On a runtime that cannot install these rules, default startup prints a warning and continues.
   A project with a declared full allowlist stops if it cannot enable the firewall.
+  The network reports in `aic preflight` and `aic up` do not verify these rules.
+  To inspect them, run `sudo aic-firewall status` inside the container.
 - **Untrusted-repo guard.** Before aic-launched paths start Dev Containers,
   they do these steps:
   - Reject symlinked control inputs.
@@ -199,8 +201,7 @@ to the network row.
   `PATH`. Give it an absolute path, or add
   `-e PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`.
 - **Network.** All other outbound traffic is open by default. Anything inside
-  the container can reach `api.openai.com`, `api.anthropic.com`, and your LAN
-  (cloud metadata is blocked, see above).
+  the container can reach `api.openai.com`, `api.anthropic.com`, and your LAN.
   - *Host services.* On Docker Desktop and OrbStack, `host.docker.internal`
     also reaches services on your host machine, **including services bound to
     `127.0.0.1`**. Examples are local databases, admin panels, model servers,

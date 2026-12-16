@@ -302,6 +302,11 @@ settings to seed for each tool. aic also filters the VS Code extensions list to
 match. It removes the `anthropic.claude-code`, `openai.chatgpt`, and
 `sst-dev.opencode` extensions when you do not select their tool.
 
+`aic sync` reads the saved tool and shell choices only from `containerEnv`.
+It ignores matching names in VS Code settings and comments. If aic cannot
+parse `devcontainer.json`, correct the file or specify both choices to
+regenerate it. For example, run `aic sync --with codex --shell bash`.
+
 The image always contains all three CLIs. To enable a tool again later, run
 `aic sync --with claude-code,codex,opencode`. When stdin is not a TTY (CI,
 piped installers), aic does not show the prompt and enables all tools.
