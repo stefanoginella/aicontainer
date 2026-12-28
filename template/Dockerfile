@@ -94,7 +94,7 @@ COPY --from=uv /uv /usr/local/bin/uv
 # fzf (GitHub release is newer than apt and includes shell integration). Only
 # the fzf binary is installed, root-owned: the archive's own owner is not kept.
 # renovate: datasource=github-releases depName=junegunn/fzf
-ARG FZF_VERSION=0.75.0
+ARG FZF_VERSION=0.77.0
 ARG FZF_SHA256_AMD64=0d6640f83582d991cf429754baad64b07e3a4e439a6019670f4b91da1314141c
 ARG FZF_SHA256_ARM64=bd0717badb6a5620387e014bb94209aac4d9eab6ab77b5348eabb0833aeb4d59
 RUN set -eu; \
