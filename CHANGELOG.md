@@ -27,11 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   source and reviews.
 - **Breaking: Claude Code uses managed hooks only.** Move required custom
   hook steps to explicit commands. Worktree requests use private storage.
+- **The image includes uv 0.13.17.**
+- **Zsh highlights reserved words correctly after variable assignments.**
 
 ### Security
 
 - **Worktree import checks the saved files and Git objects again.**
 - **Validation reports other host access when a private mount conflicts.**
+- **The image build uses the updated Node.js release keys.** It accepts
+  Marco Ippolito’s new key and no longer accepts his retired key.
 
 ## [0.16.3] - 2026-12-31
 

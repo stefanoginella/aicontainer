@@ -6,7 +6,7 @@
 # versions stay current.
 # =============================================================================
 
-FROM ghcr.io/astral-sh/uv:0.13@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+FROM ghcr.io/astral-sh/uv:0.13@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9 AS uv
 FROM mcr.microsoft.com/devcontainers/base:ubuntu24.04@sha256:88171bb581e19bbb45db77a16a3a5475e2f9ddce025b044c2e5a69a6a1e24fa1
 
 # OCI labels: lets GitHub auto-link the GHCR package back to this repo.
@@ -472,8 +472,8 @@ ARG FNM_VERSION=1.39.0
 ARG FNM_SHA256_AMD64=7807664f39d39fc518da1c35ba0181e4b3267603c4b1dedeb4b5fc6ae440a224
 ARG FNM_SHA256_ARM64=4eaff58b2c5bf30d0934027572dd0b5bbb60d2a1af309230b53662d4b1d45599
 # renovate: datasource=git-refs depName=https://github.com/nodejs/release-keys branch=main
-ARG NODE_RELEASE_KEYS_COMMIT=481637f813e912c4aa3622d7964ab426c97b8e8d
-ARG NODE_RELEASE_KEYS_SHA256=140f2ad5260fd62773b6243ce8e1d3009645d558f121b8262c55e383dc285932
+ARG NODE_RELEASE_KEYS_COMMIT=aa9c60e03ede6da1e133786ee621a6083b3a5e71
+ARG NODE_RELEASE_KEYS_SHA256=1a27df3b391ebb75841536d27cc649c2baca2b8ad6588eb035b42e492c7bfab7
 # renovate: datasource=node-version depName=node
 ARG NODE_MIN_VERSION=26.13.1
 ENV FNM_DIR="/home/vscode/.fnm"
@@ -549,7 +549,7 @@ ARG POWERLEVEL10K_COMMIT=00919c410b0b831044202028b0d77caa1a3a2f5a
 # renovate: datasource=git-refs depName=https://github.com/zsh-users/zsh-autosuggestions branch=master
 ARG ZSH_AUTOSUGGESTIONS_COMMIT=85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5
 # renovate: datasource=git-refs depName=https://github.com/zsh-users/zsh-syntax-highlighting branch=master
-ARG ZSH_SYNTAX_HIGHLIGHTING_COMMIT=e6683f20e5c38d3e5447f45845d04ddda75d0f23
+ARG ZSH_SYNTAX_HIGHLIGHTING_COMMIT=85d8df2429db0a1eba933f2d4d1f06ed4782f2ae
 RUN set -eu; \
     test -f /home/vscode/.oh-my-zsh/oh-my-zsh.sh; \
     fetch_commit() { \
