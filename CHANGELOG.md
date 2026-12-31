@@ -13,6 +13,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The image includes fzf 0.77.0.**
+- **The image includes uv 0.13.17.**
+- **Zsh highlights reserved words correctly after variable assignments.**
+
+### Security
+
+- **The image build uses the updated Node.js release keys.** It accepts
+  Marco Ippolito’s new key and no longer accepts his retired key.
+
 ## [0.16.3] - 2026-12-31
 
 ### Changed
