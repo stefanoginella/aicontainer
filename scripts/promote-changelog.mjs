@@ -6,25 +6,53 @@
 //
 // Runs in npm's `version` lifecycle (package.json is already bumped at that
 // point), so the promoted CHANGELOG.md lands inside the tagged release commit.
-// With `--check` it only validates that [Unreleased] is non-empty and exits —
-// wired to `preversion` so an empty release fails before the bump, leaving the
-// tree untouched. Zero dependencies on purpose. See AGENTS.md → "Releasing".
+// With `--check` it checks the documents and the release notes before npm
+// changes the version. See AGENTS.md → "Releasing".
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { checkUnchanged, readCheckedFile } from '../lib/checked-file.mjs';
 
 const CHECK = process.argv.includes('--check');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const changelogPath = join(root, 'CHANGELOG.md');
-const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+const pkg = JSON.parse(fs.readFileSync(join(root, 'package.json'), 'utf8'));
 const REPO = (pkg.repository?.url || '').replace(/^git\+/, '').replace(/\.git$/, '');
 const version = pkg.version;
 
 const die = (msg) => { console.error(`promote-changelog: ${msg}`); process.exit(1); };
 const trimEnd = (arr) => { const a = [...arr]; while (a.length && a[a.length - 1].trim() === '') a.pop(); return a; };
 
-const lines = readFileSync(changelogPath, 'utf8').split('\n');
+function readDocument(file, optional = false) {
+  const stat = fs.lstatSync(file, { bigint: true, throwIfNoEntry: !optional });
+  if (!stat) return null;
+  if (!stat.isFile() || stat.nlink !== 1n) die(`Expected a regular file with one link: ${file}`);
+  return { file, stat, text: readCheckedFile(file, stat).toString() };
+}
+
+// Publish a complete file by rename. Never open the destination for writing.
+function replaceDocument({ file, stat }, text) {
+  const staged = `${file}.${randomUUID()}.tmp`;
+  const fd = fs.openSync(staged, 'wx', 0o600);
+  try {
+    try {
+      fs.writeFileSync(fd, text);
+      fs.fchmodSync(fd, Number(stat.mode & 0o777n));
+    } finally {
+      fs.closeSync(fd);
+    }
+    checkUnchanged(stat, fs.lstatSync(file, { bigint: true }));
+    fs.renameSync(staged, file);
+  } catch (error) {
+    fs.rmSync(staged, { force: true });
+    throw error;
+  }
+}
+
+const changelog = readDocument(changelogPath);
+const lines = changelog.text.split('\n');
 
 // In promote mode, bail early if this version is already promoted (idempotent
 // re-run). Skipped in --check, where `version` is still the pre-bump value.
@@ -57,6 +85,7 @@ const content = (() => {
 if (content.length === 0) {
   die(`[Unreleased] is empty — add release notes under "## [Unreleased]" before releasing.`);
 }
+const stack = readDocument(join(root, 'docs', 'user', 'stack-reference.md'), true);
 if (CHECK) {
   console.log('promote-changelog: [Unreleased] has content; OK to release.');
   process.exit(0);
@@ -97,19 +126,18 @@ if (linkLines.length) {
   link = [`[Unreleased]: ${REPO}/compare/v${version}...HEAD`, verLink];
 }
 
-writeFileSync(changelogPath, `${trimEnd(out).join('\n')}\n\n${link.join('\n')}\n`);
-console.log(`promote-changelog: promoted [Unreleased] -> [${version}] - ${date}.`);
-
 // The stack reference marks items that need a newer aic with
 // "(since Unreleased)". Write the released version into each marker, so the
 // page at the tag and on main says which release added the item. The
 // `version` script stages this file with CHANGELOG.md.
-const stackRefPath = join(root, 'docs', 'user', 'stack-reference.md');
-if (existsSync(stackRefPath)) {
-  const before = readFileSync(stackRefPath, 'utf8');
-  const after = before.replaceAll('(since Unreleased)', `(since v${version})`);
-  if (after !== before) {
-    writeFileSync(stackRefPath, after);
+if (stack) {
+  const after = stack.text.replaceAll('(since Unreleased)', `(since v${version})`);
+  if (after !== stack.text) {
+    replaceDocument(stack, after);
     console.log(`promote-changelog: set the "(since Unreleased)" markers in docs/user/stack-reference.md to v${version}.`);
   }
 }
+
+// Write the changelog last. Its version heading tells a retry to stop.
+replaceDocument(changelog, `${trimEnd(out).join('\n')}\n\n${link.join('\n')}\n`);
+console.log(`promote-changelog: promoted [Unreleased] -> [${version}] - ${date}.`);

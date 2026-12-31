@@ -96,6 +96,8 @@ modules use only `node:` built-ins and have no dependencies.
     that it imports is missing, `aic_helper()` names the missing file and
     returns non-zero.
 - The helper modules:
+  - `checked-file.mjs` checks the open file against the original file
+    identity and metadata. Project identity, trust and release checks use it.
   - `dockerfile-base.mjs`: the final-stage tag read and update for
     `aic sync --bump-base`. See [Project-owned overrides](project-overrides.md).
   - `project-identity.mjs`: the `COMPOSE_PROJECT_NAME` conflict check for a

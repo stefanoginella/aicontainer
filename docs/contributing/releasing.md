@@ -100,9 +100,9 @@ Nothing is generated automatically from commits. Add notes under
 At release time, `npm version` does the mechanical promotion. It runs two
 lifecycle scripts, unless they are suppressed (see the warning above):
 
-- `preversion` runs `promote-changelog.mjs --check`. If `[Unreleased]` is
-  empty, it stops the bump before it changes `package.json`. You cannot
-  release nothing, and a failed attempt leaves the tree clean.
+- `preversion` runs `promote-changelog.mjs --check`. It stops before the
+  version change if `[Unreleased]` is empty or if the changelog or stack
+  reference is a symbolic link or has more than one hard link.
 - `version` runs `promote-changelog.mjs`. It:
   - renames `[Unreleased]` to `## [X.Y.Z] - <date>`,
   - opens a new, empty `[Unreleased]`,
@@ -117,7 +117,9 @@ item `(since Unreleased)` in the same commit. Tools that read the page from
 `main` use the markers to skip items that the installed aic does not have.
 
 `promote-changelog.mjs` only relabels the notes that you wrote. It never
-generates content.
+generates content. It checks each original file before it renames the
+replacement. It updates the changelog last so that a retry can finish
+an interrupted release.
 
 The GitHub Release notes are the resulting `## [X.Y.Z]` section, copied
 without change.

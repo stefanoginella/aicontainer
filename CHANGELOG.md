@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Project name checks refuse linked or changing files.** If the root
+  `.env` is a symbolic link, use `aic up` for the managed project name.
+- **Trust checks stop if a file changes during a read.** Existing approvals
+  still work for unchanged configurations.
+- **Release updates refuse linked documents.** The release script replaces
+  each document only after it checks the original file again.
 - **Only a `v*` tag can publish to npm or push a version image.** The release
   jobs run in a GitHub environment that admits only `v*` tag refs, and the npm
   trusted publisher names that environment. Pushes to `main` still refresh
