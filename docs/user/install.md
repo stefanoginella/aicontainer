@@ -159,5 +159,8 @@ npm uninstall -g aicontainer        # or, for a git checkout:
                                     #   rm -rf ~/.aicontainer ~/.local/bin/aic
 ```
 
+For [private Git tasks](worktrees.md), deletion also requires
+`--discard-worktrees`. Keep the volume if you need any of its source.
+
 > **Warning:** Do not run `aic destroy` if you want to keep the session
 > transcripts. You cannot undo the removal of the transcript volume.

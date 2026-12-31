@@ -323,6 +323,9 @@ test('status --json reports the same state as the text', () => {
   assert.equal(obj.auth_bridge, 'not-created');
   assert.equal(obj.auth_volume, 'absent');
   assert.equal(obj.sessions_volume, 'absent');
+  assert.equal(obj.worktree_volume, obj.project + '_aic-worktrees');
+  assert.equal(obj.worktree_id, null);
+  assert.ok(line('worktrees').includes(obj.worktree_volume));
 });
 
 test('status reads only containerEnv and sync refuses unreadable selections', () => {

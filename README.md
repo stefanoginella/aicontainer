@@ -127,6 +127,8 @@ contributor guide. Common pages:
   uninstall.
 - [Usage](docs/user/usage.md) — commands, diagnostics, tools, shells, VS Code,
   setup with an AI agent.
+- [Private Git tasks](docs/user/worktrees.md) — run parallel work, review commits
+  and import a new branch.
 - [Customization](docs/user/customization.md) — project-owned overrides that
   survive `aic sync`.
 - [Stack reference](docs/user/stack-reference.md) — the project-owned files

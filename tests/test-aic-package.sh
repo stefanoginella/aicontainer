@@ -170,9 +170,10 @@ while IFS= read -r name; do
   fi
   has "template/$name" || fail "package is missing template/$name, which aic reads"
 done < "$TMP/aic-reads.list"
-for path in template/gitignore template/devcontainer.json template/docker-compose.pull.yml template/docker-compose.prebuilt.yml \
+for path in lib/worktree-review.mjs lib/worktree-transfer.py lib/worktrees.mjs \
+  template/gitignore template/devcontainer.json template/docker-compose.pull.yml template/docker-compose.prebuilt.yml \
   template/docker-compose.build.yml template/README.md template/.zshrc template/post-create.py \
-  template/Dockerfile template/aic-firewall template/aic-chown-volumes template/aic-lock-user-config \
+  template/Dockerfile template/aic-firewall template/aic-chown-volumes template/aic-lock-user-config template/aic-worktree \
   template/hooks/pre-tool-use.sh template/hooks/opencode-guardrail.js \
   template/hooks/agent-status.py template/hooks/claude-settings.json; do
   has "$path" || fail "package is missing $path"
@@ -221,7 +222,7 @@ for mode in pull build; do
     [ -f "$project/.devcontainer/$name" ] || fail "aic init ($mode) wrote no .devcontainer/$name"
   done
   if [ "$mode" = build ]; then
-    for name in Dockerfile post-create.py aic-firewall aic-chown-volumes aic-lock-user-config \
+    for name in Dockerfile post-create.py aic-firewall aic-chown-volumes aic-lock-user-config aic-worktree \
       .zshrc hooks/pre-tool-use.sh hooks/opencode-guardrail.js hooks/agent-status.py \
       hooks/claude-settings.json $post_create_modules; do
       [ -f "$project/.devcontainer/$name" ] || fail "aic init --build wrote no .devcontainer/$name"

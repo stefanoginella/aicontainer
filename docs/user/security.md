@@ -30,6 +30,7 @@ running proxy with a recognized configuration.
 | Clipboard / browser | **No.** aic bridges nothing. |
 | `.env*` files | **Best-effort only.** The `.env` file of your project is physically in `/workspace`. The [PreToolUse hook](whats-in-the-box.md) refuses the obvious reads. But the hook matches file names in the tool call, so it is not a boundary. Keep secrets that you cannot lose out of the project directory. |
 | Session transcripts, prompt history, auto memory, user-level skills/plugins | They persist in a **path-unique per-project volume**. aic never writes them back to your host home or shares them with another checkout. aic resets user-level instructions, settings, Claude rules, and Claude MCP servers on each create. See [Multi-project model](multi-project.md). |
+| [Private tasks](worktrees.md) | Every agent in this project can write all tasks and the main checkout. Review controls only the import command. |
 | Host Docker daemon | **Object APIs are off by default.** Only proxy ping/version stay available. `--docker-read` opts into sensitive object/inspect/log/file APIs. `--docker` opts into read-write control of the host daemon for testcontainers / in-container Compose. See [Threat model](#threat-model). |
 | **Outbound network** | **Mostly open by default.** The container can reach the internet, your LAN, and services on your host machine. This includes services bound to `127.0.0.1`, through `host.docker.internal` on Docker Desktop and OrbStack. aic tries to install the cloud metadata and link-local block on every start, including a restart of the same container. To restrict the rest, opt in to the [network allowlist](network-allowlist.md). A committed `.devcontainer/firewall-enable` turns it on at every start. |
 
@@ -116,6 +117,23 @@ to the network row.
   - Managed drift needs `aic sync`.
   - An intentional boundary expansion needs `aic trust` or the one-run flag
     `--allow-unsafe`. Repository edits cannot write either approval.
+
+### Private task review
+
+The host runs two separate containers from a fixed release image by
+digest. Both have a read-only system, no network, no Docker socket and
+no host credentials. Only the reader mounts the task volume, read-only.
+The verifier checks a self-contained Git bundle in fresh storage.
+It checks the history and prepares a fresh pack on import. Host Git
+never opens the private repository. It uses a clean Git directory to
+write objects and create one branch.
+
+Keep the review files outside every agent mount. Docker write access
+can defeat this protection. Stop editors and independent host writers
+before import. The startup lock covers managed starts. It cannot stop
+manual Docker commands or other host programs. A failed import can
+leave unreachable objects in host Git. Inspect the changes before use.
+Imported files can run code when checked out or opened by a tool.
 
 ### Not sandboxed (unless you opt in)
 

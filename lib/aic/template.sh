@@ -323,7 +323,7 @@ apply_template () {
       # old Dockerfile behind makes the next plain `aic sync` auto-detect build
       # mode and silently flip the project back.
       rm -f "$dst/Dockerfile" "$dst/post-create.py" "$dst/aic-firewall" \
-        "$dst/aic-chown-volumes" "$dst/aic-lock-user-config" \
+        "$dst/aic-chown-volumes" "$dst/aic-lock-user-config" "$dst/aic-worktree" \
         "$dst/aic-lock-gitconfig" "$dst/.zshrc"
       for name in $AIC_POST_CREATE_MODULES; do
         rm -f "$dst/$name"
@@ -340,6 +340,7 @@ apply_template () {
       atomic_copy_file "$src/aic-firewall"       "$dst/aic-firewall"
       atomic_copy_file "$src/aic-chown-volumes"  "$dst/aic-chown-volumes"
       atomic_copy_file "$src/aic-lock-user-config" "$dst/aic-lock-user-config"
+      atomic_copy_file "$src/aic-worktree" "$dst/aic-worktree"
       atomic_copy_file "$src/.zshrc"             "$dst/.zshrc"
       atomic_copy_hooks "$src/hooks"              "$dst/hooks"
       ;;

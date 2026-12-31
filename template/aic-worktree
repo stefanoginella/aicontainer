@@ -1,0 +1,294 @@
+#!/usr/bin/python3 -I
+"""Manage private Git worktrees as the development user."""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+
+ROOT = Path("/worktrees")
+SOURCE = Path("/workspace")
+REPO = ROOT / "repo.git"
+TASKS = ROOT / "tasks"
+WORKSPACE = "refs/aic/workspace"
+ENV = dict(PATH="/usr/bin:/bin", HOME="/nonexistent", GIT_CONFIG_NOSYSTEM="1",
+           GIT_CONFIG_GLOBAL="/dev/null", GIT_NO_REPLACE_OBJECTS="1",
+           GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0",
+           GIT_OPTIONAL_LOCKS="0", LC_ALL="C")
+GIT = ["/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+       "-c", "core.excludesFile=/etc/aic/gitignore", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "submodule.recurse=false"]
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def safe(path, directory=True):
+    require(path.resolve(strict=True) == path and
+            (path.is_dir() if directory else path.is_file() and path.stat().st_nlink == 1),
+            f"unsafe path {path}")
+
+
+def exists(path):
+    return os.path.lexists(path)
+
+
+def git(*args, cwd=None, optional=False):
+    result = subprocess.run([*GIT, *args], cwd=cwd or REPO, env=ENV, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    if optional and result.returncode == 1:
+        return None
+    require(result.returncode == 0, f"git {args[0]} failed: {result.stderr[:512]!r}")
+    return result.stdout.decode("utf8", "surrogateescape").rstrip("\n")
+
+
+def name_of(name):
+    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", name), "unsafe task name")
+    return name
+
+
+def oid(value):
+    require(re.fullmatch("[0-9a-f]{40}", value), "use a full SHA-1 commit ID")
+    return value
+
+
+def ref_tip(ref):
+    if exists(REPO / ref):
+        safe(REPO / ref, False)
+    require(git("symbolic-ref", "-q", ref, optional=True) is None, "unexpected symbolic reference")
+    return git("rev-parse", "--verify", "--quiet", ref, optional=True)
+
+
+def check_repo():
+    safe(REPO)
+    for entry in ("objects", "refs"):
+        safe(REPO / entry)
+    for entry in ("worktrees", "refs/aic", "refs/aic/bases", "refs/heads", "refs/heads/task"):
+        if exists(REPO / entry):
+            safe(REPO / entry)
+    for entry in ("config", "HEAD"):
+        safe(REPO / entry, False)
+    for entry in ("packed-refs", "config.worktree"):
+        if exists(REPO / entry):
+            safe(REPO / entry, False)
+    for entry in ("commondir", "objects/info/alternates", "info/grafts", "shallow"):
+        require(not exists(REPO / entry), "unsupported private Git storage")
+    require(git("rev-parse", "--is-bare-repository") == "true", "expected a private bare repository")
+
+
+def copy_commit(requested):
+    safe(SOURCE / ".git")
+    require(git("rev-parse", "--is-shallow-repository", cwd=SOURCE) == "false" and
+            git("rev-parse", "--show-object-format", cwd=SOURCE) == "sha1" and
+            not exists(SOURCE / ".git/info/grafts") and
+            not list((SOURCE / ".git/objects/pack").glob("*.promisor")),
+            "shallow, partial, grafted or non-SHA-1 history is unsupported")
+    start = git("rev-parse", "--verify", "--quiet", (oid(requested) if requested else "HEAD") + "^{commit}",
+                cwd=SOURCE, optional=True)
+    require(start and (not requested or requested == start), "missing commit. Commit in /workspace first")
+    print(f"Starting commit {oid(start)}", file=sys.stderr)
+    try:
+        paths = git("status", "--porcelain=v1", "--no-renames", "-z", "--untracked-files=all",
+                    "--ignore-submodules=all", cwd=SOURCE).split("\0")
+        records = [p[:2] for p in paths if p]
+        print("Excluded paths: %d staged, %d unstaged, %d untracked. Ignored files stay in /workspace." %
+              (sum(x[0] not in ' ?' for x in records), sum(x[1] not in ' ?' for x in records),
+               records.count("??")), file=sys.stderr)
+    except ValueError:
+        print("Cannot count edits. Only committed files are present.", file=sys.stderr)
+    tree = git("ls-tree", "-r", "-z", start, cwd=SOURCE)
+    require(not any(p.startswith("160000 ") for p in tree.split("\0")), "submodules are unsupported")
+    pointer = git("grep", "-l", "-e", "^version https://git-lfs.github.com/spec/v1$",
+                  start, "--", cwd=SOURCE, optional=True)
+    require(not pointer, "Git Large File Storage content is unsupported")
+    if not exists(REPO):
+        git("init", "--bare", "--template=", "--initial-branch=aic-empty", str(REPO), cwd=ROOT)
+    check_repo()
+    # A local pack has no shared inodes, remote, or lazy network fallback.
+    with subprocess.Popen([*GIT, "pack-objects", "--stdout", "--revs"], cwd=SOURCE, env=ENV,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as pack:
+        pack.stdin.write((start + "\n").encode())
+        pack.stdin.close()
+        result = subprocess.run([*GIT, "index-pack", "--strict", "--stdin"], cwd=REPO,
+                                env=ENV, stdin=pack.stdout, stdout=subprocess.DEVNULL)
+        pack.stdout.close()
+        require(pack.wait() == 0 and result.returncode == 0, "missing or invalid commit history")
+    return start
+
+
+def active(name):
+    folder = TASKS / name
+    admin = REPO / "worktrees" / name
+    safe(TASKS)
+    safe(folder)
+    safe(admin)
+    for file in (folder / ".git", admin / "gitdir", admin / "commondir", admin / "HEAD",
+                 admin / "index", admin / "aic-base"):
+        safe(file, False)
+    base = ref_tip("refs/aic/bases/" + name)
+    require(base and (admin / "aic-base").read_text() == base and
+            (folder / ".git").read_text() == f"gitdir: {admin}\n" and
+            (admin / "gitdir").read_text().rstrip("\n") == str(folder / ".git") and
+            (admin / "commondir").read_text().rstrip("\n") == "../.." and
+            git("rev-parse", "--show-toplevel", cwd=folder) == str(folder),
+            "invalid worktree links or base")
+    branch = git("symbolic-ref", "-q", "HEAD", optional=True, cwd=folder)
+    saved = ref_tip("refs/heads/task/" + name)
+    require(branch == ("refs/heads/task/" + name if saved else None), "task branch changed")
+    return base, oid(git("rev-parse", "--verify", "HEAD^{commit}", cwd=folder)), branch
+
+
+def remove(name, discard):
+    folder = TASKS / name
+    base, tip, branch = active(name)
+    require(not exists(REPO / "worktrees" / name / "locked"), "task is locked")
+    require(not any(exists(REPO / "worktrees" / name / marker)
+                    for marker in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
+                                   "rebase-apply", "rebase-merge", "sequencer", "index.lock")),
+            "finish the Git operation first")
+    require(not git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none",
+                    cwd=folder), "task has dirty or untracked files")
+    require(not any(row[:1] != "H" for row in git("ls-files", "-v", "-z", cwd=folder).split("\0") if row),
+            "unsupported index flags")
+    require(discard or not git("ls-files", "--others", "--ignored", "--exclude-standard", "-z", cwd=folder),
+            "ignored files present. Use --discard-ignored to delete them")
+    if not branch and tip != base:
+        require(git("for-each-ref", "--contains=" + tip, "refs/heads/"),
+                "save detached commits on a branch first")
+    require(active(name) == (base, tip, branch), "task changed during removal")
+    git("worktree", "remove", str(folder))
+    if not branch:
+        git("update-ref", "-d", "refs/aic/bases/" + name, base)
+
+
+def list_tasks():
+    records = git("worktree", "list", "--porcelain", cwd=SOURCE)
+    for line in records.splitlines():
+        if line.startswith("worktree /") and line != "worktree /workspace":
+            print(f"Warning: host worktree record may be container-only: {line!r}", file=sys.stderr)
+    if not exists(REPO):
+        return
+    check_repo()
+    for ref in git("for-each-ref", "--format=%(refname)", "refs/aic/bases/").splitlines():
+        name = name_of(ref.removeprefix("refs/aic/bases/"))
+        if exists(TASKS / name):
+            base, tip, _ = active(name)
+            print(name, base, tip, TASKS / name)
+        else:
+            print(name, ref_tip(ref), ref_tip("refs/heads/task/" + name) or "missing", "inactive")
+
+
+def run(args):
+    if exists(TASKS):
+        safe(TASKS)
+    if args.cmd == "list":
+        list_tasks()
+        return
+    if args.cmd == "fetch":
+        git("update-ref", WORKSPACE, copy_commit(None))
+        return
+    name = name_of(args.name if args.name is not None else "task-" + secrets.token_hex(8))
+    branch = "refs/heads/task/" + name
+    base = "refs/aic/bases/" + name
+    folder = TASKS / name
+    admin = REPO / "worktrees" / name
+    if exists(REPO):
+        check_repo()
+    elif args.cmd != "add":
+        raise ValueError("no tasks yet")
+    if args.cmd == "remove":
+        return remove(name, args.discard_ignored)
+    if args.cmd == "resume" and exists(folder):
+        active(name)
+        print(folder)
+        return
+    require(not exists(folder) and not exists(admin), "task exists. Use resume or another name")
+    if args.cmd == "add":
+        if args.start is not None:
+            oid(args.start)
+        if exists(REPO):
+            require(not ref_tip(base) and not ref_tip(branch), "name taken. Use resume or another name")
+        start = copy_commit(args.start)
+        git("update-ref", base, start, "")
+        if not ref_tip(WORKSPACE) and not args.start:
+            git("update-ref", WORKSPACE, start, "")
+        options = ["--detach", str(folder), start] if args.detach else ["-b", "task/" + name, str(folder), start]
+    else:
+        start, saved = ref_tip(base), ref_tip(branch)
+        require(start and saved, "no saved task branch")
+        if args.cmd == "drop":
+            merged = git("merge-base", "--is-ancestor", saved, ref_tip(WORKSPACE) or start, optional=True)
+            require((merged is not None and not args.tip) or saved == args.tip,
+                    f"confirm deletion with drop {name} --tip {saved}")
+            require(f"branch {branch}" not in git("worktree", "list", "--porcelain").splitlines(),
+                    "branch is in use")
+            git("update-ref", "--no-deref", "-d", branch, saved)
+            git("update-ref", "-d", base, start)
+            return
+        options = [str(folder), "task/" + name]
+    TASKS.mkdir(exist_ok=True)
+    git("worktree", "add", *options)
+    with (admin / "aic-base").open("x") as marker:
+        marker.write(start)
+    active(name)
+    print(folder)
+
+
+def hook_args(event, raw):
+    require(len(raw) <= 65536, "oversized hook input")
+    data = json.loads(raw)
+    require(isinstance(data, dict) and data.get("hook_event_name") == event, "invalid hook")
+    if event == "WorktreeCreate":
+        name = data.get("name")
+        require(isinstance(name, str), "missing task name")
+        return ["add", name_of(name)]
+    folder = data.get("worktree_path")
+    require(isinstance(folder, str) and folder == str(TASKS / Path(folder).name),
+            "expected an absolute private task path")
+    return ["remove", name_of(Path(folder).name)]
+
+
+def main():
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    commands = parser.add_subparsers(dest="cmd", required=True)
+    add = commands.add_parser("add", allow_abbrev=False)
+    add.add_argument("name", nargs="?")
+    add.add_argument("--detach", action="store_true")
+    add.add_argument("--from", dest="start")
+    for action in ("list", "fetch"):
+        commands.add_parser(action)
+    for action in ("resume", "remove", "drop"):
+        sub = commands.add_parser(action, allow_abbrev=False)
+        sub.add_argument("name")
+        if action == "remove":
+            sub.add_argument("--discard-ignored", action="store_true")
+        if action == "drop":
+            sub.add_argument("--tip")
+    argv = sys.argv[1:]
+    if argv in (["WorktreeCreate"], ["WorktreeRemove"]):
+        argv = hook_args(argv[0], sys.stdin.buffer.read(65537))
+    args = parser.parse_args(argv)
+    require(os.getuid() != 0, "run as the development user")
+    safe(ROOT)
+    lock = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        mounts = [line.split()[4] for line in Path("/proc/self/mountinfo").read_text().splitlines()]
+        require(mounts.count("/worktrees") == 1 and not any(m.startswith("/worktrees/") for m in mounts)
+                and ROOT.stat().st_uid == os.getuid(), "missing, nested or unsafe worktree mount")
+        run(args)
+    finally:
+        os.close(lock)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, RuntimeError) as error:
+        sys.exit(f"aic-worktree: {error}")

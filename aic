@@ -134,6 +134,7 @@ case "${1:-help}" in
   check-drift) cmd_check_drift ;;   # internal: VS Code initializeCommand hook
   initialize) shift; cmd_initialize "$@" ;;  # internal: trusted host initialize hook
   __supports) shift; cmd_supports "$@" ;;  # internal: initializer capability probe
+  worktree) shift; cmd_worktree "$@" ;;
   signing) shift; cmd_signing "$@" ;;
   shell)   shift; cmd_shell "$@" ;;
   run)     shift; cmd_run "$@" ;;

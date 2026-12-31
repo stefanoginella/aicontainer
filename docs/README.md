@@ -20,6 +20,7 @@ Start here if you run aicontainer in your projects.
 | [Personal config](user/personal-config.md) | Your zsh config, p10k prompt, and Claude Code statusline in the sandbox |
 | [Agent status relay](user/status-relay.md) | Opt-in lifecycle events for a host dashboard |
 | [Updating](user/updating.md) | Update the AI tools and aicontainer, drift warnings, migration |
+| [Private Git tasks](user/worktrees.md) | Create tasks, review commits, import a new branch and recover storage |
 | [Multi-project model](user/multi-project.md) | What is global and what is per project, the credential bridge, config seeding from the host |
 | [Commit signing](user/signing.md) | A sandbox-only signing key with `aic signing` |
 | [Security](user/security.md) | What crosses the boundary, the threat model, host daemon hardening |

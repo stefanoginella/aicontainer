@@ -361,6 +361,7 @@ run_start_command() {
   local cmd="$1" rc="$2"
   cmd="${cmd//\/workspace/$TMP/start/workspace}"
   cmd="${cmd//\/usr\/bin\/sudo -n \/usr\/local\/bin\/aic-firewall/stub_firewall}"
+  cmd="${cmd//\/usr\/local\/bin\/aic-worktree/$TMP/start/aic-worktree}"
   cmd="${cmd//exec sleep infinity/echo idle}"
   STUB_RC="$rc" /bin/sh -c "stub_firewall() { echo \"\$1\"; return \"\$STUB_RC\"; }; $cmd"
 }
@@ -387,6 +388,10 @@ for template in docker-compose.pull.yml docker-compose.build.yml; do
   start=$(awk '/^    command:$/ {started=1; next} started && /^        / {
     sub(/^        /, ""); print; if ($0 == "exec sleep infinity") exit
   }' "$ROOT/template/$template")
+  rm -f "$TMP/start/aic-worktree" "$marker_dir/firewall-enable"
+  if run_start_command "$start" 0 >/dev/null 2>&1; then fail "$template accepted an old image"; fi
+  touch "$TMP/start/aic-worktree"
+  chmod +x "$TMP/start/aic-worktree"
   check_start_command "$start" "$template" $'\nidle'
   grep -Fq -- '- ../.devcontainer:/workspace/.devcontainer:ro' "$ROOT/template/$template" \
     || fail "template/$template does not mount the marker read-only"

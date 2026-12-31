@@ -314,10 +314,12 @@ test('the file split equals the template README', () => {
 
 test('the in-container paths on the page are real', () => {
   const rows = tableRows(section(PAGE, 'Paths inside the container'));
-  sameSet(rows.map(([c]) => ticks(c)[0]), ['/etc/aic/', '/workspace', '/workspace/.devcontainer/'], 'in-container paths');
+  sameSet(rows.map(([c]) => ticks(c)[0]), ['/etc/aic/', '/workspace', '/workspace/.devcontainer/', '/worktrees', '/usr/local/bin/aic-worktree'], 'in-container paths');
   assert.match(read('template/Dockerfile'), /chown -R root:root \/etc\/aic$/m, stale('/etc/aic is no longer root-owned'));
   assert.match(read('template/devcontainer.json'), /"workspaceFolder": "\/workspace"/, stale('the workspace is no longer /workspace'));
   for (const compose of ['template/docker-compose.pull.yml', 'template/docker-compose.build.yml']) {
+    assert.match(read(compose), /target: \/worktrees$/m);
+    assert.match(read('template/Dockerfile'), /--chmod=0555 aic-worktree \/usr\/local\/bin\/aic-worktree$/m);
     assert.match(read(compose), /- \.\.\/\.devcontainer:\/workspace\/\.devcontainer:ro$/m,
       stale(`${compose} no longer mounts .devcontainer/ read-only`));
   }

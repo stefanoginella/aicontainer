@@ -13,6 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Run Git tasks in a private project volume.** Use `aic-worktree`
+  inside the container. Run `aic sync` and `aic rebuild` to upgrade.
+- **Review and import a task on the host.** Use `aic worktree review`
+  and `aic worktree import` to create a new branch.
+
+### Changed
+
+- **Breaking: `aic destroy --yes` preserves nonempty task storage.**
+  Add `--discard-worktrees` only to scripts that must delete private
+  source and reviews.
+- **Breaking: Claude Code uses managed hooks only.** Move required custom
+  hook steps to explicit commands. Worktree requests use private storage.
+
 ## [0.16.3] - 2026-12-31
 
 ### Changed

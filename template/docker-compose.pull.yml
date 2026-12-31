@@ -43,6 +43,10 @@ services:
         else
           /usr/bin/sudo -n /usr/local/bin/aic-firewall block-metadata || echo "aic: warning: could not install the metadata block" >&2
         fi
+        if [ ! -x /usr/local/bin/aic-worktree ]; then
+          echo "aic: the image lacks aic-worktree. Update the base image and rebuild." >&2
+          exit 1
+        fi
         exec sleep infinity
     # Bound a runaway agent (fork bomb / accidental infinite spawn) so it can't
     # exhaust host PIDs. Generous enough for normal dev (parallel builds, browser
@@ -80,6 +84,11 @@ services:
       # Workspace (RW). `..` resolves to the project root since compose runs
       # from .devcontainer/.
       - ..:/workspace:cached
+      - type: volume
+        source: aic-worktrees
+        target: /worktrees
+        volume:
+          nocopy: true
 
       # Self-protection: AI cannot rewrite its own runArgs / hook script.
       - ../.devcontainer:/workspace/.devcontainer:ro
@@ -287,6 +296,10 @@ services:
       start_period: 5s
 
 volumes:
+  # Source files survive Compose down --volumes.
+  aic-worktrees:
+    name: ${AIC_PROJECT_NAME:?run aic up or aic sync}_aic-worktrees
+    external: true
   # Global — shared across all aicontainer projects on this host. Declared
   # `external` so Compose adopts each volume by name without stamping it with a
   # per-project owner label. Without this, the first project to start claims

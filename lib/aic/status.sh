@@ -118,6 +118,9 @@ print_boundary_summary () {
   fi
 
   printf "\n  %sSessions%s\n" "$b" "$rst"
+  local worktree_id
+  worktree_id="$(aic_helper worktrees status "$project" "" "")" || worktree_id=unknown
+  printf '    private worktrees -> volume %s_aic-worktrees (ID %s)\n' "$project" "${worktree_id:-unassigned}"
   if docker volume inspect "${project}_aic-sessions" >/dev/null 2>&1; then
     printf "    full tool homes -> volume %s_aic-sessions  (project-only; survives rebuild)\n" "$project"
   else
@@ -229,7 +232,7 @@ cmd_status_run () {
   local image_state
   local consent="n/a" cli_version pinned image_summary
   local daemon=0 cid="" auth_cid="" runtime_state="unavailable" running_image=""
-  local auth_state sessions_state bridge_state="unknown (Docker unavailable)" bridge_health=""
+  local worktree_id auth_state sessions_state bridge_state="unknown (Docker unavailable)" bridge_health=""
   local host_socket="unavailable" host_runtime="" bind_source="" runtime_identity
   project="$(project_name)"
   mode="pull"; [ -f .devcontainer/Dockerfile ] && mode="build"
@@ -308,6 +311,7 @@ cmd_status_run () {
     sessions_state="unknown (Docker unavailable)"
   fi
 
+  worktree_id="$(aic_helper worktrees status "$project" "" "")" || worktree_id=unknown
   if json_mode; then
     status_json_fields
     return 0
@@ -336,6 +340,7 @@ cmd_status_run () {
   [ -n "$running_image" ] && printf ' (%s)' "$running_image"
   printf '\n'
   printf '  auth:     credential bridge %s\n' "$bridge_state"
+  printf '  worktrees: %s_aic-worktrees (ID %s)\n' "$project" "${worktree_id:-unassigned}"
   printf '  volumes:  auth %s; project sessions %s\n' "$auth_state" "$sessions_state"
   [ "$daemon" = "1" ] || printf '  hint:     start Docker to inspect runtime and volume state\n'
 }
@@ -378,6 +383,8 @@ status_json_fields () {
   json_field_string container_image "$running_image"
   json_field_string auth_bridge "$(status_json_token "$bridge_state")"
   json_field_string auth_volume "$(status_json_token "$auth_state")"
+  json_field_string worktree_volume "${project}_aic-worktrees"
+  json_field_string worktree_id "$worktree_id"
   json_field_string sessions_volume "$(status_json_token "$sessions_state")"
 }
 

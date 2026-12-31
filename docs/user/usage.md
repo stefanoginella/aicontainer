@@ -57,7 +57,11 @@ into `.devcontainer/`: the `Dockerfile`, `post-create.py` and its
   pass. aic refuses every other option, because it can weaken the sandbox.
 - `aic down` stops the container. It does not remove the volumes. To continue,
   run `aic up`.
-- `aic destroy` removes the container and checks that both managed project
+- Use [private Git tasks](worktrees.md) for experiments or parallel work.
+  Keep the main checkout at `/workspace`.
+- `aic destroy` refuses to remove private Git data unless you also give
+  `--discard-worktrees`. This applies with `--yes` too.
+  After confirmation, it removes the container and checks that the project
   volumes are gone. If a volume remains, the command names it and exits 1.
   Check which containers use that volume, release it, and run `aic destroy`
   again. The shared auth and shell history volumes stay in place.

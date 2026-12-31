@@ -229,7 +229,8 @@ test('bash completion offers the right words', () => {
     assert.equal(res.status, 0, res.stderr);
     return res.stdout.split('\n').filter(Boolean).sort();
   };
-  assert.deepEqual(complete('aic destroy -'), ['--yes', '-y']);
+  assert.deepEqual(complete('aic destroy -'), ['--discard-worktrees', '--yes', '-y']);
+  assert.deepEqual(complete('aic worktree '), ['--base', 'import', 'list', 'recover', 'reset', 'review']);
   assert.deepEqual(complete('aic up --'), ['--', '--allow-unsafe']);
   assert.deepEqual(complete('aic rebuild --'), ['--', '--allow-unsafe']);
   assert.deepEqual(complete('aic up -- --'), ['--log-format', '--log-level', '--terminal-columns', '--terminal-rows']);
@@ -289,6 +290,7 @@ test('each usage error exits 2 with no stdout', () => {
     // unknown flag
     ['init', '--bogus'], ['sync', '--bogus'], ['doctor', '--bogus'], ['status', '--bogus'],
     ['validate', '--bogus'], ['up', '--bogus'], ['rebuild', '--bogus'], ['trust', '--bogus'],
+    ['worktree'], ['worktree', 'import'], ['worktree', 'review', '--bad'], ['worktree', 'reset', 'any'],
     ['signing', '--bogus'], ['destroy', '--bogus'], ['version', '--bogus'],
     // extra argument
     ['doctor', '--json', 'extra'], ['status', 'extra'], ['validate', 'extra'], ['version', '--json', 'x'],

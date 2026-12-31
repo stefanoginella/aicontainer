@@ -610,3 +610,17 @@ test('the CLI exits non-zero when it cannot run, so aic fails closed', () => {
   assert.notEqual(missing.status, 0);
   assert.equal(missing.stdout, '');
 });
+
+test('trust cannot hide or share worktree source', () => {
+  for (const edit of [
+    overrideDev(d => { d.volumes.find(v => v.target === '/worktrees').read_only = true; }),
+    overrideDev(d => d.volumes.push({ type: 'bind', target: '/tmp/../worktrees/tasks', source: '/tmp' })),
+    overrideDev(d => d.tmpfs = ['/worktrees/repo.git']),
+    overrideDev(d => d.configs = [{ source: 'config', target: '/worktrees/file' }]),
+    addService('other', { volumes: [{ source: 'aic-worktrees', target: '/data' }] }),
+    addService('other', { volumes_from: ['devcontainer'] }),
+    addService('other', { volumes: [{ type: 'bind', source: '/', target: '/host' }] }),
+    ctx => { ctx.final.volumes.alias = { name: NAME + '_aic-worktrees' }; },
+    ctx => { ctx.final.volumes['aic-worktrees'].external = false; },
+  ]) expectFinding(analyze(edit), 'MANAGED', /worktree/);
+});

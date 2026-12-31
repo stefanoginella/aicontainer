@@ -117,6 +117,29 @@
           }
         ]
       }
+    ],
+    "WorktreeCreate": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/bin/aic-worktree WorktreeCreate",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "WorktreeRemove": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/bin/aic-worktree WorktreeRemove",
+            "timeout": 120
+          }
+        ]
+      }
     ]
-  }
+  },
+  "allowManagedHooksOnly": true
 }
