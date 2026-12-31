@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The image uses updated builds of uv and Powerlevel10k.** (Dockerfile)
+
 ### Fixed
 
 - **Network reports flag unverified cloud metadata protection.** `aic preflight`
@@ -28,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still work for unchanged configurations.
 - **Release updates refuse linked documents.** The release script replaces
   each document only after it checks the original file again.
+- **Every pull request runs ShellCheck.** This includes changes to the
+  installer and Git hooks that skip the image build.
+- **CodeQL runs extended checks.** The merge rule for `main` blocks new
+  high and critical security alerts in pull requests.
 - **Only a `v*` tag can publish to npm or push a version image.** The release
   jobs run in a GitHub environment that admits only `v*` tag refs, and the npm
   trusted publisher names that environment. Pushes to `main` still refresh
