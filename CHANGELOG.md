@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking: Claude Code uses managed hooks only.** Move required custom
   hook steps to explicit commands. Worktree requests use private storage.
 
+### Security
+
+- **Worktree import checks the saved files and Git objects again.**
+- **Validation reports other host access when a private mount conflicts.**
+
 ## [0.16.3] - 2026-12-31
 
 ### Changed

@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchesVolume } from '../lib/worktrees.mjs';
+import { importReview, installPack, checkStorage } from '../lib/worktree-review.mjs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
 
 test('worktree volume requires exact ownership and local storage', () => {
   const record = { project: 'project', volume: 'volume', id: 'random' };
@@ -13,12 +19,6 @@ test('worktree volume requires exact ownership and local storage', () => {
     assert.equal(matchesVolume({ ...good, ...change }, record), false);
   }
 });
-
-import { installPack, checkStorage } from '../lib/worktree-review.mjs';
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
-import path from 'node:path';
-import os from 'node:os';
 
 function project(t) {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'aic-review-'));
@@ -44,6 +44,10 @@ test('import creates only a new branch and ignores hostile host settings', t => 
   git('config', 'core.hooksPath', root);
   fs.writeFileSync(root + '/reference-transaction', '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   const create = branch => installPack(root, temp(), base, tip, branch, pack, () => {});
+  assert.throws(() => installPack(root, temp(), base, tip, 'review/interrupted', pack, () => {
+    throw new Error('conflicting writer');
+  }), /conflicting writer/);
+  assert.equal(fs.existsSync(root + '/.git/refs/heads/review/interrupted'), false);
   create('review/task');
   assert.equal(git('rev-parse', 'review/task').toString().trim(), tip);
   assert.throws(() => create('review/task'));
@@ -64,9 +68,6 @@ test('reject redirected objects, refs, logs and alternate storage', t => {
   fs.writeFileSync(root + '/.git/objects/info/alternates', '/tmp');
   assert.throws(() => checkStorage(root), /unsupported/);
 });
-
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 
 test('storage resists path reuse, missing data, interrupted creation and concurrent starts', t => {
   const { root, temp } = project(t);
@@ -118,4 +119,18 @@ switch (args.slice(0, 2).join(' ')) {
   fs.writeFileSync(volume, fs.readFileSync(volume, 'utf8').replace(id, lost));
   assert.match(call('initialize', '1000:1000').stderr, /replaced/);
   assert.equal(JSON.parse(fs.readFileSync(file)).id, id);
+});
+
+test('incomplete and redirected reviews cannot authorize an import', t => {
+  const { root, base } = project(t);
+  const record = { id: 'test' };
+  const file = path.join(root, 'test-' + base);
+  fs.writeFileSync(file + '.bundle', 'incomplete');
+  const attempt = () => importReview(root, record, base, 'review/task', () => {});
+  assert.throws(attempt, /no complete review/);
+  fs.symlinkSync(file + '.bundle', file + '.json');
+  assert.throws(attempt, /no complete review/);
+  fs.unlinkSync(file + '.json');
+  fs.linkSync(file + '.bundle', file + '.json');
+  assert.throws(attempt, /no complete review/);
 });

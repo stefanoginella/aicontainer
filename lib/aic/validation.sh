@@ -373,6 +373,15 @@ validate_project_security () {
   rm -f "$base_json" "$expected_json" "$final_json" "$noenv_json" \
     "$raw_base_json" "$raw_final_json"
 
+  # A blocked mount can also expose privileged services. Report both.
+  if [ -n "$unsafe" ] || [ -n "$volatile" ]; then
+    printf 'aic: resolved project configuration requests extra host access or runs project code:\n' >&2
+    printf '%s\n%s\n' "$unsafe" "$volatile" | sed -e '/^$/d' -e 's/^UNSAFE[[:space:]]*/  ! /' \
+      -e 's/^DOCKER[[:space:]]*/  ! /' -e 's/^VOLATILE[[:space:]]*/  ! /' >&2
+    json_findings warn "$unsafe"
+    json_findings warn "$volatile"
+  fi
+
   if [ -n "$managed" ] || [ -n "$compose_problem" ]; then
     printf 'aic: managed devcontainer validation failed:\n' >&2
     printf '%s\n%s\n' "$compose_problem" "$managed" | sed -e '/^$/d' \
@@ -393,11 +402,6 @@ validate_project_security () {
     return 0
   fi
 
-  printf 'aic: resolved project configuration requests extra host access or runs project code:\n' >&2
-  printf '%s\n%s\n' "$unsafe" "$volatile" | sed -e '/^$/d' -e 's/^UNSAFE[[:space:]]*/  ! /' \
-    -e 's/^DOCKER[[:space:]]*/  ! /' -e 's/^VOLATILE[[:space:]]*/  ! /' >&2
-  json_findings warn "$unsafe"
-  json_findings warn "$volatile"
   rm -f "$findings"
 
   if [ "$mode" = "warn" ]; then
