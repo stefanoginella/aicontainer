@@ -6,7 +6,7 @@
 # versions stay current.
 # =============================================================================
 
-FROM ghcr.io/astral-sh/uv:0.13@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+FROM ghcr.io/astral-sh/uv:0.13@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9 AS uv
 FROM mcr.microsoft.com/devcontainers/base:ubuntu24.04@sha256:88171bb581e19bbb45db77a16a3a5475e2f9ddce025b044c2e5a69a6a1e24fa1
 
 # OCI labels: lets GitHub auto-link the GHCR package back to this repo.
@@ -95,8 +95,8 @@ COPY --from=uv /uv /usr/local/bin/uv
 # the fzf binary is installed, root-owned: the archive's own owner is not kept.
 # renovate: datasource=github-releases depName=junegunn/fzf
 ARG FZF_VERSION=0.77.0
-ARG FZF_SHA256_AMD64=0d6640f83582d991cf429754baad64b07e3a4e439a6019670f4b91da1314141c
-ARG FZF_SHA256_ARM64=bd0717badb6a5620387e014bb94209aac4d9eab6ab77b5348eabb0833aeb4d59
+ARG FZF_SHA256_AMD64=20d43040c0e5f188a0c7b24590dd77b7a8ad511dadd37407312ecbdeb7a28831
+ARG FZF_SHA256_ARM64=9411e9793b2f01e355b01ff20e9ebf31eed485b8ff85c9fd9ce0e8ef22f52c3e
 RUN set -eu; \
     arch="$TARGETARCH"; \
     case "$arch" in \
@@ -548,7 +548,7 @@ ARG POWERLEVEL10K_COMMIT=00919c410b0b831044202028b0d77caa1a3a2f5a
 # renovate: datasource=git-refs depName=https://github.com/zsh-users/zsh-autosuggestions branch=master
 ARG ZSH_AUTOSUGGESTIONS_COMMIT=85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5
 # renovate: datasource=git-refs depName=https://github.com/zsh-users/zsh-syntax-highlighting branch=master
-ARG ZSH_SYNTAX_HIGHLIGHTING_COMMIT=e6683f20e5c38d3e5447f45845d04ddda75d0f23
+ARG ZSH_SYNTAX_HIGHLIGHTING_COMMIT=85d8df2429db0a1eba933f2d4d1f06ed4782f2ae
 RUN set -eu; \
     test -f /home/vscode/.oh-my-zsh/oh-my-zsh.sh; \
     fetch_commit() { \

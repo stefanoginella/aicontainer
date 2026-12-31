@@ -142,6 +142,29 @@ test('composeNameConflict: a .env that is not a plausible file is unreadable', (
   });
 });
 
+test('composeNameConflict: refuse a different file at open and close its handle', t => {
+  const dir = newDir();
+  const first = path.join(dir, 'first');
+  const second = path.join(dir, 'second');
+  fs.writeFileSync(first, '');
+  fs.writeFileSync(second, '');
+  const { lstatSync, openSync } = fs;
+  t.mock.method(fs, 'lstatSync', (file, options) => lstatSync(file === '.env' ? first : file, options));
+  let opened;
+  t.mock.method(fs, 'openSync', (file, flags) => {
+    if (file !== '.env') return openSync(file, flags);
+    opened = openSync(second, flags);
+    return opened;
+  });
+  assert.equal(inDir(dir, () => composeNameConflict('project', {})), 'unreadable');
+  assert.throws(() => fs.fstatSync(opened), { code: 'EBADF' });
+  fs.unlinkSync(first);
+  fs.symlinkSync(second, first);
+  opened = undefined;
+  assert.equal(inDir(dir, () => composeNameConflict('project', {})), 'unreadable');
+  assert.equal(opened, undefined, 'a symbolic link must not be opened');
+});
+
 test('composeNameConflict: the variables that move the managed name line', () => {
   const dir = newDir();
   inDir(dir, () => {
@@ -347,6 +370,29 @@ test('hashValidationInputs: content, mode, names, and link targets change the di
   changed('symlink target');
   // The link is hashed, not followed: the digest does not read the target.
   assert.equal(digest(), digest());
+});
+
+test('hashValidationInputs: refuse a file replaced between inspection and open', t => {
+  const { dir, resolved } = fixedProject();
+  const { openSync } = fs;
+  const target = path.join('.devcontainer', 'b.txt');
+  t.mock.method(fs, 'openSync', (file, ...args) => {
+    if (file === target) fs.renameSync('replacement', target);
+    return openSync(file, ...args);
+  });
+  fs.writeFileSync(path.join(dir, 'replacement'), 'b', { mode: 0o600 });
+  assert.throws(() => inDir(dir, () => hashValidationInputs(resolved, {})), /changed during validation/);
+});
+
+test('hashValidationInputs: refuse a change during the read', t => {
+  const { dir, resolved } = fixedProject();
+  const { readSync } = fs;
+  t.mock.method(fs, 'readSync', (...args) => {
+    const count = readSync(...args);
+    fs.appendFileSync(resolved, ' ');
+    return count;
+  }, { times: 1 });
+  assert.throws(() => inDir(dir, () => hashValidationInputs(resolved, {})), /changed during validation/);
 });
 
 test('the trust-hash subcommand prints the digest with no newline', () => {

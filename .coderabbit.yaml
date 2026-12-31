@@ -28,6 +28,14 @@ reviews:
         security boundary; the threat model is docs/user/security.md. When two implementations
         are possible, ask for the more restrictive one. Flag anything that must not be
         published: secrets, tokens, email addresses, home or machine paths, host names.
+        For a security fix, require a regression test that fails before the fix. Check for
+        a fast host test in tests/ and a runtime check in smoke.yml when the fix affects
+        container behavior. Flag any change that weakens an existing security test.
+    - path: "{install.sh,.githooks/**}"
+      instructions: |
+        These scripts run on the host. Flag unsafe writes, unquoted paths, or execution
+        of input from Git. Check that the pre-push hook reads the changelog from the
+        tagged commit and rejects a release tag if its entry is missing.
     - path: "{aic,lib/aic/*.sh,lib/*.mjs}"
       instructions: |
         Host-side CLI and the pre-Docker gate. It runs on the user's host before the container
@@ -36,13 +44,44 @@ reviews:
         resolved before a check; a check-then-use race. lib/ Node modules use only `node:`
         built-ins. A change to a command, flag, exit code, `--json` member, or control file
         needs docs/user/stability.md.
+    - path: "{aic,lib/aic/*.sh,lib/validate*.mjs,lib/trust-hash.mjs}"
+      instructions: |
+        Flag any path that sends project configuration to Docker before validation.
+        Check that every allowed service key has a dedicated check. Reject approvals
+        that survive a change to a trusted input or a failed hash calculation.
+        Require a case in tests/test-aic-validate.mjs for each validator rule.
+    - path: "{lib/aic/signing.sh,lib/signing-key.py,template/post_create_git.py}"
+      instructions: |
+        Private key input must stay on standard input and out of logs and arguments.
+        Keep the shared directory lock, reject links, and keep private keys at mode
+        0600. Flag host key paths or GitHub registration without explicit consent.
+    - path: "template/post_create_{auth_*,seeds,opencode_auth}.py"
+      instructions: |
+        Keep credentials out of host config seeds. Sync only the login data listed in
+        docs/contributing/seeds-and-auth.md. Flag weaker ownership or link checks,
+        non-atomic writes, or a stale login that can undo a logout.
     - path: "template/**"
       instructions: |
-        Copied into every user project by `aic init` / `aic sync`. Changes go here, never in
-        .devcontainer/. Flag: a new capability, mount, sudoers entry, or network access; a
-        download in template/Dockerfile without a version and sha256 pin; root-run code
-        (post-create*.py, aic-firewall, aic-chown-volumes, aic-lock-user-config) that follows a
-        symlink or trusts a file the agent can write.
+        `aic init` and `aic sync` copy these files into user projects. Change the
+        template, never .devcontainer/. Flag new capabilities, mounts, sudoers entries
+        or network access. Flag code that runs as root and follows a symlink or trusts
+        a file the agent can write. Check post-create.py, post_create_*.py,
+        aic-firewall, aic-chown-volumes and aic-lock-user-config.
+    - path: "template/Dockerfile"
+      instructions: |
+        Check downloads against docs/contributing/image-integrity.md. Keep the required
+        checksums, signatures, fingerprints and commit pins. Only allow the documented
+        exceptions. Flag any verification failure that lets the build continue.
+    - path: "template/aic-firewall"
+      instructions: |
+        Keep metadata and link-local blocks active for IPv4 and IPv6. A failed
+        allowlist update must leave the active rules intact. Flag any wider access
+        to the host gateway or a status relay exception beyond its one port.
+    - path: "{template/docker-compose*.yml,template/devcontainer.json,lib/aic/*.sh,lib/validate.mjs}"
+      instructions: |
+        Keep Docker object access off by default. Require separate consent for
+        read-only and write access. Flag raw socket access from the workspace
+        container or a wider socket proxy allowlist.
     - path: "template/hooks/**"
       instructions: |
         Guardrail hooks. A change must not let a tool call write to .devcontainer/ or the Git
@@ -56,8 +95,7 @@ reviews:
         smoke suite lives once, in smoke.yml, on workflow_call only.
     - path: "tests/**"
       instructions: |
-        The tests guard security guarantees. Flag any change that makes an assertion weaker,
-        skips it, or deletes it, unless the pull request explains why the guarantee changed.
+        Flag any change that makes an assertion weaker, skips it, or deletes it.
     - path: "{docs/**/*.md,*.md}"
       instructions: |
         Docs are written in ASD-STE100 Simplified Technical English: short sentences, active

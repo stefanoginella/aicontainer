@@ -134,31 +134,32 @@ A reader on a file (`head -n1 file`, `grep -m1 x file`,
 `tests/test-aic-early-exit-pipes.sh` fails on these pipes in the shell
 scripts, the workflows, and the Dockerfile.
 
-The "Static test - shell scripts pass a pinned ShellCheck" step in
-`smoke.yml` downloads a pinned ShellCheck release and checks its sha256
-before it runs the test with `--require`. Thus CI never skips the check and
-never uses the ShellCheck of the runner. To change the version:
+`lint.yml` runs the test on every pull request, including changes that skip
+the image build. The smoke suite also runs it. Both workflows check the
+sha256 of the pinned ShellCheck download and run the test with `--require`.
+To change the version:
 
 1. Download `shellcheck-<version>.linux.x86_64.tar.xz` from the
    koalaman/shellcheck GitHub release into an empty scratch directory.
 2. Run `shasum -a 256` (macOS) or `sha256sum`, and compare the value with the
    asset digest on the GitHub release page.
-3. Change `SHELLCHECK_VERSION` and `SHELLCHECK_SHA256` in the same commit.
+3. Change `SHELLCHECK_VERSION` and `SHELLCHECK_SHA256` in both workflows in
+   the same commit.
 
 ## Submit a change
 
 1. Open an issue first if the change is more than a few lines. It is easier
    to agree on the approach before you write the code.
 2. Make a branch from `main`. Keep each PR focused: one logical change per PR.
-3. Make sure that CI passes. A pull request needs the `rebuild gate` and the
-   `actionlint and zizmor` checks. The pull request title becomes the squash
-   commit, so write it as a Conventional Commit.
-   - `lint.yml` runs actionlint and zizmor on the workflow files. To run
-     actionlint locally: `actionlint` in the repository root.
-   - The pinned ShellCheck and the host CLI and privileged-helper tests in
-     `tests/` run first.
-   - Then `rebuild.yml` and `release.yml` call the real-devcontainer smoke
-     suite in `smoke.yml` after their `build` job.
+3. Make sure that CI passes. See the [required checks and CodeQL
+   rules](releasing.md#repository-settings). The pull request title becomes
+   the squash commit, so write it as a Conventional Commit.
+   - `lint.yml` runs ShellCheck on the scripts and actionlint and zizmor on
+     the workflow files. Run `actionlint` in the repository root to check
+     the workflows locally.
+   - After an image build, `rebuild.yml` and `release.yml` call `smoke.yml`.
+     It runs ShellCheck and the host CLI and privileged-helper tests in
+     `tests/` before it tests the real devcontainer.
    - The tests make sure that `claude`, `codex`, `gh`, and `uv` resolve, and
      that the socket-proxy is reachable.
    - The tests also cover real security guarantees:

@@ -300,6 +300,19 @@ jobs:
           sys.stdout.write(buf.decode(errors="replace"))
           sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
           ' "$GITHUB_WORKSPACE/aic" trust
+          # Check the resolved model before the initializer uses the approval.
+          # A link must never produce a digest, even for an approved project.
+          probe=$(mktemp -d)
+          printf '{}\n' > "$probe/model.json"
+          digest=$(node "$GITHUB_WORKSPACE/lib/cli.mjs" trust-hash "$probe/model.json")
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo "FAIL: missing trust digest"; exit 1; }
+          ln -s model.json "$probe/link"
+          if digest=$(node "$GITHUB_WORKSPACE/lib/cli.mjs" trust-hash "$probe/link" 2>/dev/null); then
+            echo "FAIL: the trust check accepted a linked Compose model"; exit 1
+          fi
+          [ -z "$digest" ] || { echo "FAIL: a failed trust check returned a digest"; exit 1; }
+          rm "$probe/link" "$probe/model.json"
+          rmdir "$probe"
           # The daemon can be current while a host API pin disables subpaths.
           # Exercise the managed initializer with the already trusted project.
           rc=0

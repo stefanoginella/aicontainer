@@ -588,6 +588,9 @@ The sequence is important, because `aic sync` adds the override to
    Fix all mechanical findings now (rejected mount targets, drift in managed
    files, override syntax). Each fix changes the config hash, and the hash
    must stop changing before the user trusts it.
+   If validation reports an unreadable root `.env`, stop and tell the user.
+   Do not read or change the file. See [the project name
+   check](usage.md#compose_project_name-in-the-root-env).
 6. **Give the trust step to the user.** When `aic validate` ends with
    `unsafe configuration is not trusted`, stop. Show the exact `!` finding
    lines, say in one sentence why the plan needs each one, and ask the user to
