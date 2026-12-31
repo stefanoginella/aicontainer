@@ -213,9 +213,14 @@ repository, so check them when a release behaves unexpectedly:
 - The `release tags` ruleset blocks the update and the deletion of `v*`
   tags. You can create a tag, but not move or delete it.
 - The `Protect main` ruleset blocks force-pushes to `main` and its deletion.
+- CodeQL uses GitHub's default setup with the Extended query suite. It
+  scans GitHub Actions, JavaScript, TypeScript and Python. Keep the weekly
+  scan enabled.
 - The `Require checks on main` ruleset requires the `rebuild gate` and the
-  `actionlint and zizmor` checks on a pull request. The repository admin can
-  bypass it, so `git push --follow-tags` of the release commit still works.
+  `actionlint and zizmor` checks on a pull request. It also waits for CodeQL
+  and blocks new high or critical security alerts in the pull request.
+  The repository admin can bypass this ruleset for a release with
+  `git push --follow-tags`.
 
 ## Concurrency (internal)
 
