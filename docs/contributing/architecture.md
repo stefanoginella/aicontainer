@@ -279,8 +279,9 @@ import graph, and the entry), the mode and symlink cases in
   - `rebuild.yml` and `release.yml` both call it after their `build` job
     (`needs: build`). Thus you write a runtime assertion once, here.
   - Do not copy the job back into a caller. Do not add another trigger.
-- `lint.yml` runs actionlint and zizmor on the workflow files, on each pull
-  request and push to `main`. It gives the required `actionlint and zizmor`
+- `lint.yml` runs actionlint and zizmor on the workflows and ShellCheck on
+  the shell scripts. It runs on each pull request and push to `main`.
+  It gives the required `actionlint and zizmor`
   check. Their configs are `.github/actionlint.yaml` and
   `.github/zizmor.yml`.
 

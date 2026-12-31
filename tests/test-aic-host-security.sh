@@ -1039,10 +1039,12 @@ for want in '    name: rebuild gate' \
   '          if [ "$BUILD" != "$want" ] || [ "$SMOKE" != "$want" ]; then'; do
   grep -Fxq -- "$want" <<<"$gate_job" || fail "rebuild.yml gate job lost: $want"
 done
-# lint.yml runs actionlint with the ShellCheck that smoke.yml pins.
+# lint.yml checks all scripts even when a pull request skips smoke.yml.
 lint_workflow="$ROOT/.github/workflows/lint.yml"
 grep -Fxq '    name: actionlint and zizmor' "$lint_workflow" \
   || fail "lint.yml lost the required 'actionlint and zizmor' check"
+grep -Fxq '        run: SHELLCHECK="$RUNNER_TEMP/lint-tools/shellcheck" bash tests/test-aic-shellcheck.sh --require' "$lint_workflow" \
+  || fail "lint.yml must run the full shell script check with the pinned ShellCheck"
 grep -Eq '^    (paths|paths-ignore|branches):' <(awk '/^  pull_request:/ { on = 1; next } on && /^  [A-Za-z_]+:/ { on = 0 } on { print }' "$lint_workflow") \
   && fail "lint.yml pull_request has a filter: the required check would stay pending"
 for key in SHELLCHECK_VERSION SHELLCHECK_SHA256; do
