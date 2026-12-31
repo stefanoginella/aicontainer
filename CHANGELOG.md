@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The image includes fzf 0.77.0.**
 - **The image includes uv 0.13.17.**
 - **Zsh highlights reserved words correctly after variable assignments.**
 - **The image includes git-delta 0.26.3.**
