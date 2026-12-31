@@ -105,6 +105,11 @@ Rules for a program:
   gitignored `.devcontainer/.env` before approval. One approval covers
   the first start.
   Changes to the approved project configuration require a new approval.
+  If aic detects a change while reading a trust input, it refuses the
+  approval. See [Validation and `aic trust`](usage.md#validation-and-aic-trust).
+- For direct starts, the initializer checks the
+  [root project name](usage.md#compose_project_name-in-the-root-env).
+  It refuses a symbolic link when it checks the root `.env`.
 - `aic preflight` lists the devcontainer bind mounts from the resolved Compose
   configuration. It also checks the mounts of the running devcontainer.
 - `aic preflight` reports the configured Docker access mode and checks the

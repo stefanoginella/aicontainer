@@ -6,7 +6,7 @@
 # versions stay current.
 # =============================================================================
 
-FROM ghcr.io/astral-sh/uv:0.13@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+FROM ghcr.io/astral-sh/uv:0.13@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9 AS uv
 FROM mcr.microsoft.com/devcontainers/base:ubuntu24.04@sha256:88171bb581e19bbb45db77a16a3a5475e2f9ddce025b044c2e5a69a6a1e24fa1
 
 # OCI labels: lets GitHub auto-link the GHCR package back to this repo.
@@ -72,8 +72,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # git-delta (a .deb that dpkg installs as root)
 # renovate: datasource=github-releases depName=dandavison/delta
 ARG GIT_DELTA_VERSION=0.26.3
-ARG GIT_DELTA_SHA256_AMD64=ad34d2e79d11c4f4e89e2546d206b47c8eaac99c23ce0904ad528c84ae2b40cc
-ARG GIT_DELTA_SHA256_ARM64=6db982b99bbd726260944dc7b1905213eb3ceb8909e6d05447d5f4220297b82b
+ARG GIT_DELTA_SHA256_AMD64=a1d5a7c08066a72134e7cfd2cecb71844340a712e0ddd559cbb95a4b11e47184
+ARG GIT_DELTA_SHA256_ARM64=16391a309f4981241f7101d98dd52aad370ed8d50f6a6932f530c0ad59d686c3
 RUN set -eu; \
     arch="$TARGETARCH"; \
     case "$arch" in \
@@ -548,7 +548,7 @@ ARG POWERLEVEL10K_COMMIT=00919c410b0b831044202028b0d77caa1a3a2f5a
 # renovate: datasource=git-refs depName=https://github.com/zsh-users/zsh-autosuggestions branch=master
 ARG ZSH_AUTOSUGGESTIONS_COMMIT=85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5
 # renovate: datasource=git-refs depName=https://github.com/zsh-users/zsh-syntax-highlighting branch=master
-ARG ZSH_SYNTAX_HIGHLIGHTING_COMMIT=e6683f20e5c38d3e5447f45845d04ddda75d0f23
+ARG ZSH_SYNTAX_HIGHLIGHTING_COMMIT=85d8df2429db0a1eba933f2d4d1f06ed4782f2ae
 RUN set -eu; \
     test -f /home/vscode/.oh-my-zsh/oh-my-zsh.sh; \
     fetch_commit() { \

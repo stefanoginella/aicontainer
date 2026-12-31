@@ -285,9 +285,11 @@ test('each mention of a version-gated item carries a marker', () => {
   }
 });
 
-test('the release writes its version into the Unreleased markers', () => {
+function releaseFixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aic-stackref-promote-'));
   after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'lib'));
+  fs.copyFileSync(path.join(REPO, 'lib', 'checked-file.mjs'), path.join(dir, 'lib', 'checked-file.mjs'));
   fs.mkdirSync(path.join(dir, 'scripts'));
   fs.mkdirSync(path.join(dir, 'docs', 'user'), { recursive: true });
   fs.copyFileSync(path.join(REPO, 'scripts', 'promote-changelog.mjs'), path.join(dir, 'scripts', 'promote-changelog.mjs'));
@@ -300,11 +302,64 @@ test('the release writes its version into the Unreleased markers', () => {
   fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), changelog);
   const page = PAGE.includes('(since Unreleased)') ? PAGE : `${PAGE}\n(since Unreleased)\n`;
   fs.writeFileSync(path.join(dir, 'docs', 'user', 'stack-reference.md'), page);
-  const res = spawnSync(process.execPath, [path.join(dir, 'scripts', 'promote-changelog.mjs')], { encoding: 'utf8' });
+  const script = path.join(dir, 'scripts', 'promote-changelog.mjs');
+  const promote = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+  return { dir, page, promote, file: path.join(dir, 'docs', 'user', 'stack-reference.md') };
+}
+
+test('the release replaces both documents without writing to the original files', () => {
+  const { dir, page, promote, file } = releaseFixture();
+  const original = fs.openSync(file, 'r');
+  const changelog = fs.openSync(path.join(dir, 'CHANGELOG.md'), 'r');
+  try {
+    const res = promote();
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(fs.readFileSync(original, 'utf8'), page);
+    assert.equal(fs.fstatSync(original).nlink, 0);
+    assert.equal(fs.fstatSync(changelog).nlink, 0);
+  } finally {
+    fs.closeSync(original);
+    fs.closeSync(changelog);
+  }
+});
+
+test('the release writes its version into the Unreleased markers', () => {
+  const { dir, page, promote, file } = releaseFixture();
+  fs.chmodSync(file, 0o640);
+  const res = promote();
   assert.equal(res.status, 0, res.stderr);
-  const promoted = fs.readFileSync(path.join(dir, 'docs', 'user', 'stack-reference.md'), 'utf8');
-  assert.doesNotMatch(promoted, /\(since Unreleased\)/);
-  assert.equal(promoted.split('(since v99.0.0)').length, page.split('(since Unreleased)').length);
+  const replacement = fs.openSync(file, 'r');
+  try {
+    const promoted = fs.readFileSync(replacement, 'utf8');
+    assert.doesNotMatch(promoted, /\(since Unreleased\)/);
+    assert.equal(promoted.split('(since v99.0.0)').length, page.split('(since Unreleased)').length);
+    assert.equal(fs.fstatSync(replacement).mode & 0o777, 0o640);
+  } finally {
+    fs.closeSync(replacement);
+  }
+  const changelog = path.join(dir, 'CHANGELOG.md');
+  const released = fs.readFileSync(changelog, 'utf8');
+  assert.match(released, /^## \[99\.0\.0\]/m);
+  assert.equal(promote().status, 0);
+  assert.equal(fs.readFileSync(changelog, 'utf8'), released);
+});
+
+test('the release refuses linked documents before it changes either file', () => {
+  for (const link of [fs.symlinkSync, fs.linkSync]) {
+    const { dir, file, page, promote } = releaseFixture();
+    const original = path.join(dir, 'original');
+    const changelog = path.join(dir, 'CHANGELOG.md');
+    const before = fs.readFileSync(changelog, 'utf8');
+    fs.renameSync(file, original);
+    link(original, file);
+    for (const args of [['--check'], []]) {
+      const result = promote(...args);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /regular file with one link/);
+    }
+    assert.equal(fs.readFileSync(original, 'utf8'), page);
+    assert.equal(fs.readFileSync(changelog, 'utf8'), before);
+  }
 });
 
 // --- a real aic validate of the merged snippets -----------------------------
