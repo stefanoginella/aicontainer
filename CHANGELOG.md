@@ -13,6 +13,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The image includes uv 0.13.17.**
+- **Zsh highlights reserved words correctly after variable assignments.**
+
+### Security
+
+- **The image build uses the updated Node.js release keys.** It accepts
+  Marco Ippolito’s new key and no longer accepts his retired key.
+
+## [0.16.3] - 2026-12-31
+
+### Changed
+
+- **The image uses updated builds of uv and Powerlevel10k.** (Dockerfile)
+
 ### Fixed
 
 - **Network reports flag unverified cloud metadata protection.** `aic preflight`
@@ -22,6 +38,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Project name checks refuse linked or changing files.** If the root
+  `.env` is a symbolic link, use `aic up` for the managed project name.
+- **Trust checks stop if a file changes during a read.** Existing approvals
+  still work for unchanged configurations.
+- **Release updates refuse linked documents.** The release script replaces
+  each document only after it checks the original file again.
+- **Every pull request runs ShellCheck.** This includes changes to the
+  installer and Git hooks that skip the image build.
+- **CodeQL runs extended checks.** The merge rule for `main` blocks new
+  high and critical security alerts in pull requests.
 - **Only a `v*` tag can publish to npm or push a version image.** The release
   jobs run in a GitHub environment that admits only `v*` tag refs, and the npm
   trusted publisher names that environment. Pushes to `main` still refresh
@@ -1244,7 +1270,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Initial release: a sandboxed devcontainer for Claude Code and Codex.** Runs
   them in bypass / auto-approve mode.
 
-[Unreleased]: https://github.com/stefanoginella/aicontainer/compare/v0.16.2...HEAD
+[Unreleased]: https://github.com/stefanoginella/aicontainer/compare/v0.16.3...HEAD
+[0.16.3]: https://github.com/stefanoginella/aicontainer/compare/v0.16.2...v0.16.3
 [0.16.2]: https://github.com/stefanoginella/aicontainer/compare/v0.16.1...v0.16.2
 [0.16.1]: https://github.com/stefanoginella/aicontainer/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/stefanoginella/aicontainer/compare/v0.15.0...v0.16.0

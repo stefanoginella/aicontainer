@@ -96,6 +96,8 @@ modules use only `node:` built-ins and have no dependencies.
     that it imports is missing, `aic_helper()` names the missing file and
     returns non-zero.
 - The helper modules:
+  - `checked-file.mjs` checks the open file against the original file
+    identity and metadata. Project identity, trust and release checks use it.
   - `dockerfile-base.mjs`: the final-stage tag read and update for
     `aic sync --bump-base`. See [Project-owned overrides](project-overrides.md).
   - `project-identity.mjs`: the `COMPOSE_PROJECT_NAME` conflict check for a
@@ -279,8 +281,9 @@ import graph, and the entry), the mode and symlink cases in
   - `rebuild.yml` and `release.yml` both call it after their `build` job
     (`needs: build`). Thus you write a runtime assertion once, here.
   - Do not copy the job back into a caller. Do not add another trigger.
-- `lint.yml` runs actionlint and zizmor on the workflow files, on each pull
-  request and push to `main`. It gives the required `actionlint and zizmor`
+- `lint.yml` runs actionlint and zizmor on the workflows and ShellCheck on
+  the shell scripts. It runs on each pull request and push to `main`.
+  It gives the required `actionlint and zizmor`
   check. Their configs are `.github/actionlint.yaml` and
   `.github/zizmor.yml`.
 

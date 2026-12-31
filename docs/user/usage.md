@@ -80,6 +80,9 @@ a device, a capability, or a namespace. If it does:
 
 The approval is for the exact config. aic keeps it outside the repository. The
 approval expires when the related config changes.
+If a file changes while aic reads it, validation can stop. Wait for the
+edit to finish. Review the change and run `aic validate` again.
+
 In a fresh clone, `aic trust` creates the ignored `.devcontainer/.env` before
 you approve the config. The first start can use that approval.
 
@@ -400,6 +403,10 @@ that start. Do one of these:
   file.
 - Start from a terminal with `aic up`. It gives the managed name to Dev
   Containers.
+
+When the initializer checks the root `.env`, it refuses a symbolic link,
+a file larger than 1 MiB, or a file that changes during the read. If you
+use a symbolic link for your app, start the container with `aic up`.
 
 The initializer also refuses a `COMPOSE_PROJECT_NAME` that the environment of
 the editor exports. For the same reason, it refuses these variables in the

@@ -1,6 +1,6 @@
 name: lint
 
-# The workflow files. actionlint checks their syntax, their expressions, and
+# actionlint checks workflow syntax, expressions, and
 # the shell of each run: block with the pinned ShellCheck
 # (.github/actionlint.yaml). zizmor audits their security with the commit-pin
 # policy of .github/zizmor.yml. Each tool is pinned by version and sha256, and
@@ -70,3 +70,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/lint-tools/zizmor" --no-progress --format=github .'
+
+      # Some pull requests skip the image build and its smoke tests.
+      - name: Check all shell scripts
+        run: SHELLCHECK="$RUNNER_TEMP/lint-tools/shellcheck" bash tests/test-aic-shellcheck.sh --require

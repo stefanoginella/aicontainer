@@ -105,6 +105,9 @@ Each of these silently moves the checkout into another stack and into the `_aic-
   - `preflight` and the legacy `check-drift` warn.
   - The same check refuses the other inherited keys of `.devcontainer/.env`.
     See "Host values in the environment" in [Host state](host-state.md).
+  - If the lookup reaches the root `.env`, ignore a missing path or a directory.
+    Otherwise require a regular file of at most 1 MiB. Refuse symbolic links
+    and changes detected during the read.
 
 > **Warning:** Do not print a value that `aic` reads from the environment or from `.env`.
 
