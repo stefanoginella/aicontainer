@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 
 class Tasks(unittest.TestCase):
@@ -31,7 +32,7 @@ class Tasks(unittest.TestCase):
         return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=t@example.org",
                                         "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
                                         *args], cwd=cwd, env=dict(PATH=os.environ["PATH"], HOME=str(cwd.parent)),
-                                       text=True).strip()
+                                       text=True, stderr=subprocess.PIPE).strip()
 
     def task(self, cmd, name="one", detach=False, discard=False, tip=None, start=None):
         out = io.StringIO()
@@ -61,6 +62,49 @@ class Tasks(unittest.TestCase):
             self.task("drop")
         self.task("drop", tip=tip)
         self.assertEqual(self.git(self.source, "worktree", "list", "--porcelain"), before)
+
+    def test_rebase_conflict_keeps_all_tasks_visible(self):
+        task = Path(self.task("add"))
+        other = self.task("add", "two")
+        for folder in (task, self.source):
+            (folder / "conflict").write_text(folder.name)
+            self.git(folder, "add", "conflict")
+            self.git(folder, "commit", "-qm", folder.name)
+        self.task("fetch")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git(task, "rebase", "refs/aic/workspace")
+        listing = self.task("list")
+        self.assertIn(f"{task} rebasing", listing)
+        self.assertIn(other, listing)
+        self.assertEqual(self.task("resume"), str(task))
+        with self.assertRaises(ValueError):
+            self.task("remove", discard=True)
+        self.git(task, "rebase", "--abort")
+        self.task("remove")
+
+    def test_resume_interrupted_creation(self):
+        for name, detached in (("named", False), ("scratch", True)):
+            with patch.dict(self.run_task.__globals__, complete_task=Mock(side_effect=InterruptedError)):
+                with self.assertRaises(InterruptedError):
+                    self.task("add", name, detach=detached)
+            folder = self.tasks / name
+            marker = self.repo / "worktrees" / name / "aic-base"
+            self.assertIn(f"{folder} incomplete", self.task("list"))
+            self.assertFalse(marker.exists())
+            with self.assertRaises(ValueError):
+                self.task("remove", name)
+            (folder / "work").write_text("keep")
+            marker.symlink_to(folder / "work")
+            with self.assertRaises(ValueError):
+                self.task("resume", name)
+            marker.unlink()
+            self.assertEqual(self.task("resume", name), str(folder))
+            self.assertEqual(marker.read_text(), self.git(folder, "rev-parse", "HEAD"))
+            self.assertEqual((folder / "work").read_text(), "keep")
+            with self.assertRaises(ValueError):
+                self.task("remove", name)
+            (folder / "work").unlink()
+            self.task("remove", name)
 
     def test_remove_safely(self):
         folder = Path(self.task("add", detach=True))

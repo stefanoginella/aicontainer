@@ -102,6 +102,12 @@ build_devcontainer_image () {
   fi
 }
 
+reserve_startup () {
+  aic_start_project="$(expected_project_name)"
+  aic_helper worktrees reserve "$aic_start_project" "$$" cli || die "cannot reserve startup"
+  trap 'aic_helper worktrees release "$aic_start_project" "$$" "" || err "startup reservation cleanup deferred"' EXIT
+}
+
 cmd_up () {
   local allow_unsafe=0 configured_bind_mounts=""
   local -a passthrough=()
@@ -117,7 +123,7 @@ cmd_up () {
   scan_project_overrides warn
   validate_project_security gate "$allow_unsafe" report-mounts
   require_docker_volume_subpath
-  aic_helper worktrees reserve "$(expected_project_name)" "$$" cli || die "cannot reserve startup"
+  reserve_startup
   migrate_legacy_session_volume strict
   stop_owned_legacy_stack
   local devcontainer; devcontainer="$(resolve_devcontainer)"
@@ -240,7 +246,7 @@ cmd_rebuild () {
   scan_project_overrides warn
   validate_project_security gate "$allow_unsafe"
   require_docker_volume_subpath
-  aic_helper worktrees reserve "$(expected_project_name)" "$$" cli || die "cannot reserve startup"
+  reserve_startup
   migrate_legacy_session_volume strict
   stop_owned_legacy_stack
   # Warn *before* the pull below: `aic rebuild` re-pulls the *currently pinned*

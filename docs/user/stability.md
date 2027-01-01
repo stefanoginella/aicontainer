@@ -86,6 +86,7 @@ These commands and flags are stable:
 - `<tools>` is a comma-separated list of `claude-code`, `codex`, and
   `opencode`.
 - `<shell>` is `zsh`, `bash`, or `fish`.
+- `<commit>` is the full 40-character ID of the starting commit.
 - After `--`, `aic up` and `aic rebuild` give only these options to
   `devcontainer up`. `<level>` is `info`, `debug`, or `trace`. `<format>` is
   `text` or `json`. `<n>` is a number from 1 to 999.
@@ -106,6 +107,8 @@ Rules for a program:
 - `aic worktree review NAME --base BASE_ID` saves a review.
   `aic worktree import COMMIT_ID BRANCH` creates a new host branch.
   Both IDs must be full commit IDs. See [Private Git tasks](worktrees.md).
+- The first start creates `.git/hooks/.aic-checkout`. Keep this checkout
+  ID in place. The container has read-only access.
 - `aic status --json` gives the physical name in `worktree_volume`.
   `worktree_id` is the recorded ID, `null` before creation,
   or `unknown` when the record is unreadable.

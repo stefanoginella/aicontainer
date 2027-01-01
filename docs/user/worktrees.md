@@ -48,6 +48,12 @@ aic-worktree remove fix
   `aic-worktree list` shows the name, base, tip and active path or
   inactive state. `aic-worktree resume fix` returns the active path or
   opens the saved branch at its tip.
+- During a rebase, use `aic-worktree list` to find the task. Use
+  `aic-worktree resume fix` to return to it. Finish or abort the rebase
+  before removal.
+- If creation stops after Git creates the task, `list` shows
+  `incomplete`. Run `aic-worktree resume fix` to check the Git records
+  and restore the missing base marker. This keeps your edits.
 - `aic-worktree fetch` copies the current workspace commit to
   `refs/aic/workspace`. It leaves task branches unchanged. Inside a task,
   run `git diff refs/aic/workspace` to compare. Run
@@ -100,6 +106,8 @@ index, current commit and existing branches in place. It deletes the
 review copy after success. Merge separately when ready. If import fails,
 check the stack, the base and the destination. Use a conventional host
 repository without alternate storage or linked worktrees.
+Point `HEAD` directly at a branch or commit. Import refuses an indirect
+branch reference.
 
 ## Recovery and deletion
 
@@ -111,6 +119,10 @@ them to a different project. Use the original Docker daemon.
 
 - Use `aic status` or `aic preflight` for the volume name and ID.
   Run `aic worktree list` from any directory to find recorded volumes.
+- Keep `.git/hooks/.aic-checkout` in place. It identifies the checkout
+  across restarts. If a host command stops unexpectedly, retry it.
+  aic checks the process and discards abandoned locks. It never resumes
+  a deletion on its own.
 - If the checkout moved or changed identity, use
   `aic worktree recover ID`. The recovery shell mounts the verified
   volume read-only at `/worktrees` with no network or host checkout.

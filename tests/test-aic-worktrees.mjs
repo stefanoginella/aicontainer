@@ -55,6 +55,18 @@ test('import creates only a new branch and ignores hostile host settings', t => 
   assert.deepEqual(fs.readFileSync(root + '/.git/index'), index);
 });
 
+test('import refuses an unborn destination even through a symbolic branch', t => {
+  const { root, git, base, temp } = project(t);
+  const pack = git('pack-objects', '--stdout', '--all');
+  const attempt = () => installPack(root, temp(), base, base, 'review/new', pack, () => {});
+  git('symbolic-ref', 'HEAD', 'refs/heads/review/new');
+  assert.throws(attempt, /checked out/);
+  git('symbolic-ref', 'refs/heads/current-alias', 'refs/heads/review/new');
+  git('symbolic-ref', 'HEAD', 'refs/heads/current-alias');
+  assert.throws(attempt, /indirect host HEAD/);
+  assert.equal(fs.existsSync(root + '/.git/refs/heads/review/new'), false);
+});
+
 test('reject redirected objects, refs, logs and alternate storage', t => {
   const { root } = project(t);
   for (const leaf of ['objects/pack', 'refs/heads', 'logs/refs']) {
@@ -69,7 +81,7 @@ test('reject redirected objects, refs, logs and alternate storage', t => {
   assert.throws(() => checkStorage(root), /unsupported/);
 });
 
-test('storage resists path reuse, missing data, interrupted creation and concurrent starts', t => {
+function storage(t) {
   const { root, temp } = project(t);
   const name = 'aic-test-0123456789ab';
   const state = temp();
@@ -89,7 +101,7 @@ switch (args.slice(0, 2).join(' ')) {
       Labels: Object.fromEntries([args[5], args[7]].map(label => label.split('='))) }));
     break;
   case 'volume inspect': console.log(fs.readFileSync(volume, 'utf8')); break;
-  case 'run --rm': break;
+  case 'run --rm': console.log('empty'); break;
   default: process.exit(1);
 }
 `, { mode: 0o700 });
@@ -98,6 +110,11 @@ switch (args.slice(0, 2).join(' ')) {
       cwd: root, encoding: 'utf8',
       env: { ...process.env, XDG_STATE_HOME: state, PATH: state + ':' + process.env.PATH, ...env },
     });
+  return { root, state, file, volume, call };
+}
+
+test('storage resists path reuse, missing data, interrupted creation and concurrent starts', t => {
+  const { root, file, volume, call } = storage(t);
   assert.equal(call('status').status, 0);
   assert.equal(fs.existsSync(path.dirname(file)), false);
   assert.equal(call('initialize', '1000:1000', '', { INTERRUPT: '1' }).status, 1);
@@ -119,6 +136,90 @@ switch (args.slice(0, 2).join(' ')) {
   fs.writeFileSync(volume, fs.readFileSync(volume, 'utf8').replace(id, lost));
   assert.match(call('initialize', '1000:1000').stderr, /replaced/);
   assert.equal(JSON.parse(fs.readFileSync(file)).id, id);
+});
+
+test('a remount keeps the checkout identity but a copied marker cannot replace the checkout', t => {
+  const { root, state, call } = storage(t);
+  assert.equal(call('initialize', '1000:1000').status, 0);
+  const probe = state + '/remount.mjs';
+  fs.writeFileSync(probe, `
+    import fs from 'node:fs';
+    const stat = fs.lstatSync;
+    fs.lstatSync = (file, options) => {
+      const info = stat(file, options);
+      if (file === '.git' && options?.bigint) info.dev++;
+      return info;
+    };
+  `);
+  assert.equal(call('initialize', '1000:1000', '', { NODE_OPTIONS: '--import=' + probe }).status, 0);
+  fs.renameSync(root + '/.git', root + '/old');
+  fs.mkdirSync(root + '/.git/hooks', { recursive: true });
+  fs.copyFileSync(root + '/old/hooks/.aic-checkout', root + '/.git/hooks/.aic-checkout');
+  assert.match(call('initialize', '1000:1000').stderr, /recover/);
+});
+
+test('upgrading preview storage requires the full original checkout identity', t => {
+  const { root, file, call } = storage(t);
+  assert.equal(call('initialize', '1000:1000').status, 0);
+  const record = JSON.parse(fs.readFileSync(file));
+  const info = fs.lstatSync(root + '/.git', { bigint: true });
+  const marker = root + '/.git/hooks/.aic-checkout';
+  fs.unlinkSync(marker);
+  const legacy = dev => fs.writeFileSync(file, JSON.stringify({
+    ...record, git: [dev, info.ino, info.birthtimeNs].join(':'),
+  }));
+  legacy(info.dev + 1n);
+  assert.match(call('initialize', '1000:1000').stderr, /identity changed/);
+  assert.equal(fs.existsSync(marker), false);
+  legacy(info.dev);
+  assert.equal(call('initialize', '1000:1000').status, 0);
+  assert.equal(JSON.parse(fs.readFileSync(file)).id, record.id);
+  assert.ok(fs.existsSync(marker));
+});
+
+test('startup and destroy records belong to one process instance', t => {
+  const { file, call } = storage(t);
+  const pid = String(process.pid);
+  const marker = file + '.start-' + pid;
+  assert.equal(call('reserve', pid, 'cli').status, 0);
+  fs.writeFileSync(marker, pid);
+  assert.match(call('begin', '0', pid).stderr, /startup pending/);
+  for (const change of [{ start: 'earlier' }, { boot: '00000000-0000-0000-0000-000000000000' }]) {
+    assert.equal(call('reserve', pid, 'cli').status, 0);
+    const owner = JSON.parse(fs.readFileSync(marker));
+    assert.match(call('begin', '0', pid).stderr, /startup pending/);
+    fs.writeFileSync(marker, JSON.stringify({ ...owner, ...change }));
+    assert.equal(call('begin', '0', pid).status, 0);
+    assert.equal(fs.existsSync(marker), false);
+    assert.match(call('reserve', pid, 'cli').stderr, /operation in progress/);
+    assert.equal(call('abort', pid).status, 0);
+  }
+  assert.equal(call('reserve', pid, 'cli').status, 0);
+  assert.equal(call('release', pid).status, 0);
+  assert.equal(fs.existsSync(marker), false);
+});
+
+test('an interrupted helper releases its lock without displacing a live operation', t => {
+  const { state, file, call } = storage(t);
+  const pid = String(process.pid);
+  const probe = state + '/interrupt.mjs';
+  fs.writeFileSync(probe, `
+    import fs from 'node:fs';
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      rename(from, to);
+      if (to.endsWith('.lock')) process.exit(86);
+    };
+  `);
+  assert.equal(call('initialize', '1000:1000', '', { NODE_OPTIONS: '--import=' + probe }).status, 86);
+  const lock = file + '.lock';
+  assert.equal(fs.readdirSync(lock).length, 1);
+  assert.equal(call('reserve', pid, 'cli').status, 0);
+  fs.mkdirSync(lock);
+  const owner = lock + '/00000000-0000-0000-0000-000000000001';
+  fs.copyFileSync(file + '.start-' + pid, owner);
+  assert.match(call('initialize', '1000:1000').stderr, /operation in progress/);
+  assert.ok(fs.existsSync(owner));
 });
 
 test('incomplete and redirected reviews cannot authorize an import', t => {

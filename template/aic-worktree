@@ -122,17 +122,17 @@ def copy_commit(requested):
     return start
 
 
-def active(name):
+def inspect_task(name):
     folder = TASKS / name
     admin = REPO / "worktrees" / name
     safe(TASKS)
     safe(folder)
     safe(admin)
     for file in (folder / ".git", admin / "gitdir", admin / "commondir", admin / "HEAD",
-                 admin / "index", admin / "aic-base"):
+                 admin / "index"):
         safe(file, False)
     base = ref_tip("refs/aic/bases/" + name)
-    require(base and (admin / "aic-base").read_text() == base and
+    require(base and
             (folder / ".git").read_text() == f"gitdir: {admin}\n" and
             (admin / "gitdir").read_text().rstrip("\n") == str(folder / ".git") and
             (admin / "commondir").read_text().rstrip("\n") == "../.." and
@@ -140,8 +140,37 @@ def active(name):
             "invalid worktree links or base")
     branch = git("symbolic-ref", "-q", "HEAD", optional=True, cwd=folder)
     saved = ref_tip("refs/heads/task/" + name)
-    require(branch == ("refs/heads/task/" + name if saved else None), "task branch changed")
-    return base, oid(git("rev-parse", "--verify", "HEAD^{commit}", cwd=folder)), branch
+    tip = oid(git("rev-parse", "--verify", "HEAD^{commit}", cwd=folder))
+    marker = admin / "aic-base"
+    state = ""
+    if exists(marker):
+        safe(marker, False)
+        require(marker.read_text() == base, "invalid task base")
+    else:
+        require(git("cat-file", "-t", oid(base)) == "commit", "invalid task base")
+        state = "incomplete"
+    if branch != ("refs/heads/task/" + name if saved else None):
+        require(branch is None and saved, "task branch changed")
+        state = "rebasing" if any(exists(admin / d) for d in ("rebase-merge", "rebase-apply")) else "detached"
+    return base, tip, branch, state
+
+
+def active(name):
+    base, tip, branch, state = inspect_task(name)
+    require(not state, "resume the task and restore its branch before removal")
+    return base, tip, branch
+
+
+def complete_task(name, start):
+    admin = REPO / "worktrees" / name
+    marker = admin / "aic-base"
+    # Publish a complete marker under the task lock. Never rewrite a marker.
+    tmp = admin / ("aic-base-" + secrets.token_hex(16))
+    with tmp.open("x") as stream:
+        stream.write(start)
+    require(not exists(marker), "task base already exists")
+    tmp.rename(marker)
+    active(name)
 
 
 def remove(name, discard):
@@ -178,8 +207,8 @@ def list_tasks():
     for ref in git("for-each-ref", "--format=%(refname)", "refs/aic/bases/").splitlines():
         name = name_of(ref.removeprefix("refs/aic/bases/"))
         if exists(TASKS / name):
-            base, tip, _ = active(name)
-            print(name, base, tip, TASKS / name)
+            base, tip, _, state = inspect_task(name)
+            print(name, base, tip, TASKS / name, *([state] if state else []))
         else:
             print(name, ref_tip(ref), ref_tip("refs/heads/task/" + name) or "missing", "inactive")
 
@@ -205,7 +234,11 @@ def run(args):
     if args.cmd == "remove":
         return remove(name, args.discard_ignored)
     if args.cmd == "resume" and exists(folder):
-        active(name)
+        start, _, _, state = inspect_task(name)
+        if state == "incomplete":
+            complete_task(name, start)
+        elif state:
+            print(f"Task {name} is {state}", file=sys.stderr)
         print(folder)
         return
     require(not exists(folder) and not exists(admin), "task exists. Use resume or another name")
@@ -234,9 +267,7 @@ def run(args):
         options = [str(folder), "task/" + name]
     TASKS.mkdir(exist_ok=True)
     git("worktree", "add", *options)
-    with (admin / "aic-base").open("x") as marker:
-        marker.write(start)
-    active(name)
+    complete_task(name, start)
     print(folder)
 
 

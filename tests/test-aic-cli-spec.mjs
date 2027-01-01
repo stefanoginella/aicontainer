@@ -231,6 +231,9 @@ test('bash completion offers the right words', () => {
   };
   assert.deepEqual(complete('aic destroy -'), ['--discard-worktrees', '--yes', '-y']);
   assert.deepEqual(complete('aic worktree '), ['--base', 'import', 'list', 'recover', 'reset', 'review']);
+  assert.deepEqual(complete('aic worktree review task --base '), []);
+  assert.match(completionScript('zsh'), /--base\[known starting commit\]:commit:'/);
+  assert.match(completionScript('fish'), /-l base -d 'known starting commit' -x$/m);
   assert.deepEqual(complete('aic up --'), ['--', '--allow-unsafe']);
   assert.deepEqual(complete('aic rebuild --'), ['--', '--allow-unsafe']);
   assert.deepEqual(complete('aic up -- --'), ['--log-format', '--log-level', '--terminal-columns', '--terminal-rows']);

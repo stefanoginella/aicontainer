@@ -30,8 +30,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The image includes uv 0.13.17.**
 - **Zsh highlights reserved words correctly after variable assignments.**
 
+### Fixed
+
+- **Worktree review completion accepts a commit after `--base`.**
+- **Checkout names can end in `_aic-worktrees`.**
+- **Private tasks stay available after a filesystem remount.**
+- **A reused process ID no longer blocks worktree commands.**
+- **Worktree commands recover abandoned locks.**
+- **You can list and resume tasks during a rebase.**
+- **`aic-worktree resume` can finish interrupted task creation.**
+
 ### Security
 
+- **Import refuses indirect references to the current branch.**
 - **Worktree import checks the saved files and Git objects again.**
 - **Validation reports other host access when a private mount conflicts.**
 - **The image build uses the updated Node.js release keys.** It accepts

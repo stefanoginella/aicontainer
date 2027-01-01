@@ -28,8 +28,8 @@ after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 let roots = 0;
 
 // A project root with the paths that the managed mounts name.
-function makeRoot() {
-  const root = path.join(scratch, `project-${++roots}`);
+function makeRoot(suffix = '') {
+  const root = path.join(scratch, `project-${++roots}${suffix}`);
   fs.mkdirSync(path.join(root, '.devcontainer'), { recursive: true });
   fs.mkdirSync(path.join(root, '.git', 'hooks'), { recursive: true });
   fs.writeFileSync(path.join(root, '.git', 'config'), '');
@@ -47,8 +47,8 @@ const loadModel = (name, root) => JSON.parse(
 // hasOverride, and devcontainer.json then lists the override as aic sync
 // writes it (unless the case sets wireOverride = false). Like aic, a project
 // without an override gets `{}` raw models.
-function scenario(edit = () => {}) {
-  const root = makeRoot();
+function scenario(edit = () => {}, suffix = '') {
+  const root = makeRoot(suffix);
   const ctx = {
     root,
     devcontainer: fixtureText('devcontainer.json'),
@@ -611,6 +611,10 @@ test('the CLI exits non-zero when it cannot run, so aic fails closed', () => {
   assert.equal(missing.stdout, '');
 });
 
+test('ordinary checkout paths can end in _aic-worktrees', () => {
+  assert.deepEqual(analyzeResolvedConfig(toInput(scenario(undefined, '_aic-worktrees'))), []);
+});
+
 test('trust cannot hide or share worktree source', () => {
   for (const edit of [
     overrideDev(d => { d.volumes.find(v => v.target === '/worktrees').read_only = true; }),
@@ -618,6 +622,7 @@ test('trust cannot hide or share worktree source', () => {
     overrideDev(d => d.tmpfs = ['/worktrees/repo.git']),
     overrideDev(d => d.configs = [{ source: 'config', target: '/worktrees/file' }]),
     addService('other', { volumes: [{ source: 'aic-worktrees', target: '/data' }] }),
+    addService('other', { volumes: [{ type: 'volume', source: NAME + '_aic-worktrees', target: '/data' }] }),
     addService('other', { volumes_from: ['devcontainer'] }),
     addService('other', { volumes: [{ type: 'bind', source: '/', target: '/host' }] }),
     ctx => { ctx.final.volumes.alias = { name: NAME + '_aic-worktrees' }; },
