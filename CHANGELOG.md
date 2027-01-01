@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2027-01-01
+
 ### Added
 
 - **Run Git tasks in a private project volume.** Use `aic-worktree`
@@ -1297,7 +1299,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Initial release: a sandboxed devcontainer for Claude Code and Codex.** Runs
   them in bypass / auto-approve mode.
 
-[Unreleased]: https://github.com/stefanoginella/aicontainer/compare/v0.16.3...HEAD
+[Unreleased]: https://github.com/stefanoginella/aicontainer/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/stefanoginella/aicontainer/compare/v0.16.3...v0.17.0
 [0.16.3]: https://github.com/stefanoginella/aicontainer/compare/v0.16.2...v0.16.3
 [0.16.2]: https://github.com/stefanoginella/aicontainer/compare/v0.16.1...v0.16.2
 [0.16.1]: https://github.com/stefanoginella/aicontainer/compare/v0.16.0...v0.16.1
