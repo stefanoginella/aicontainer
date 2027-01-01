@@ -315,6 +315,8 @@ initialize_managed_volumes () {
     die "could not migrate/prepare the per-project tool homes"
   fi
 
+  aic_helper worktrees initialize "$project" "$identity" "" || die "cannot prepare private worktrees"
+
   # The sanitizer is a one-shot service. Remove its exited container so every
   # create re-runs it and refreshes allowlisted host preferences.
   trusted_template_compose -p "$project" -f "$(trusted_compose_template)" rm -sf aic-seed-sanitizer >/dev/null 2>&1 || true
@@ -387,4 +389,35 @@ volume_size () {
   command -v docker >/dev/null 2>&1 || { echo ""; return; }
   docker volume inspect "$vol" >/dev/null 2>&1 || { echo ""; return; }
   docker system df -v 2>/dev/null | awk -v v="$vol" '$1==v {print $NF; found=1} END{if(!found) print ""}'
+}
+
+cmd_worktree () {
+  local action="${1:-}" problems first second
+  case "$action" in
+    list|recover|reset)
+      if [ "$action" = list ]; then
+        [ "$#" -eq 1 ] || usage_die "usage: aic worktree list"
+      else
+        [ "$#" -eq 2 ] && [[ "$2" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] \
+          || usage_die "usage: aic worktree $action ID"
+      fi
+      aic_helper worktrees "$action" "" "${2:-}" "" || die "worktree $action failed"
+      return 0
+      ;;
+    review)
+      [ "$#" -eq 4 ] && [ "$3" = --base ] && [[ "$2" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$ ]] && [[ "$4" =~ ^[0-9a-f]{40}$ ]] \
+        || usage_die "usage: aic worktree review NAME --base BASE_ID"
+      first="$2"; second="$4"
+      ;;
+    import)
+      [ "$#" -eq 3 ] && [[ "$2" =~ ^[0-9a-f]{40}$ ]] && [[ "$3" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_./-]*$ ]] \
+        || usage_die "usage: aic worktree import COMMIT_ID BRANCH"
+      first="$2"; second="$3"
+      ;;
+    *) usage_die "usage: aic worktree review|import|list|recover|reset" ;;
+  esac
+  require_in_project
+  problems="$(git_control_path_problems --with-missing)"
+  [ -z "$problems" ] || die "$problems"
+  aic_helper worktrees "$action" "$(expected_project_name)" "$first" "$second" || die "worktree $action failed"
 }

@@ -83,7 +83,24 @@ around them:
 - Moving, renaming, or deleting `.git` fails: `Device or resource busy`.
 
 If a change to `.git/config` or `.git/hooks` is genuinely required, make it from
-the host, outside the container."""
+the host, outside the container.
+
+## Private Git tasks
+
+Use `/usr/local/bin/aic-worktree` for parallel work. Never use plain
+`git worktree add` from `/workspace`. It changes host records.
+
+```sh
+task=$(/usr/local/bin/aic-worktree add check) || exit 1
+cd "$task" || exit 1
+```
+
+This starts at the latest commit. Local edits stay in `/workspace`.
+Run tests in the task. Install dependencies there if needed. Commit work
+you want to keep. Return to `/workspace` before `aic-worktree remove check`.
+Use `aic-worktree list` and `aic-worktree resume check` to find saved work.
+Stop on failure. Never retry a failed task in the live checkout.
+Do not start container setup from a task or stop the stack for import."""
 
 
 def load_host_claude_settings() -> dict:

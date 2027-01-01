@@ -71,12 +71,13 @@ These commands and flags are stable:
 | `aic up` | `--allow-unsafe`; after `--`: `--log-level <level>`, `--log-format <format>`, `--terminal-columns <n>`, `--terminal-rows <n>` |
 | `aic trust` | `--revoke` |
 | `aic preflight` | none |
+| `aic worktree` | `review`, `import`, `list`, `recover`, `reset`, `--base <commit>` |
 | `aic signing` | `auto`, `byok`, `disable`, `status`, `--register` |
 | `aic shell` | none |
 | `aic run` | `[--] CMD [ARGS...]`: the command to run in the container |
 | `aic rebuild` | `--allow-unsafe`; after `--`: `--log-level <level>`, `--log-format <format>`, `--terminal-columns <n>`, `--terminal-rows <n>` |
 | `aic down` | none |
-| `aic destroy` | `--yes`, `-y` |
+| `aic destroy` | `--yes`, `-y`, `--discard-worktrees` |
 | `aic upgrade` | none |
 | `aic completion` | `bash`, `zsh`, `fish` |
 | `aic version`, `aic -v`, `aic --version` | `--json` |
@@ -85,6 +86,7 @@ These commands and flags are stable:
 - `<tools>` is a comma-separated list of `claude-code`, `codex`, and
   `opencode`.
 - `<shell>` is `zsh`, `bash`, or `fish`.
+- `<commit>` is the full 40-character ID of the starting commit.
 - After `--`, `aic up` and `aic rebuild` give only these options to
   `devcontainer up`. `<level>` is `info`, `debug`, or `trace`. `<format>` is
   `text` or `json`. `<n>` is a number from 1 to 999.
@@ -100,6 +102,16 @@ Rules for a program:
 - Give `--yes` to `aic destroy`. Without it, `aic destroy` asks for
   confirmation. When stdin is not a terminal, it removes nothing and gives
   exit code 1 (a refused confirmation).
+  For nonempty private storage, `--yes` alone also gives 1.
+  Add `--discard-worktrees` only to delete the task data and reviews.
+- `aic worktree review NAME --base BASE_ID` saves a review.
+  `aic worktree import COMMIT_ID BRANCH` creates a new host branch.
+  Both IDs must be full commit IDs. See [Private Git tasks](worktrees.md).
+- The first start creates `.git/hooks/.aic-checkout`. Keep this checkout
+  ID in place. The container has read-only access.
+- `aic status --json` gives the physical name in `worktree_volume`.
+  `worktree_id` is the recorded ID, `null` before creation,
+  or `unknown` when the record is unreadable.
 - `aic trust` needs a person at a terminal. A program cannot approve a
   configuration. In a fresh clone, `aic trust` creates the missing
   gitignored `.devcontainer/.env` before approval. One approval covers
@@ -187,7 +199,7 @@ these members:
 | Command | Members |
 |---|---|
 | `doctor` | `warnings`, `failures`, `result`, `checks` |
-| `status` | `project`, `mode`, `tools`, `shell`, `docker`, `docker_consent`, `relay`, `relay_applied`, `socket`, `runtime_kind`, `bind_source`, `runtime_uid_gid`, `cli_version`, `image`, `image_pinned`, `docker_available`, `container`, `container_image`, `auth_bridge`, `auth_volume`, `sessions_volume` |
+| `status` | `project`, `mode`, `tools`, `shell`, `docker`, `docker_consent`, `relay`, `relay_applied`, `socket`, `runtime_kind`, `bind_source`, `runtime_uid_gid`, `cli_version`, `image`, `image_pinned`, `docker_available`, `container`, `container_image`, `auth_bridge`, `auth_volume`, `sessions_volume`, `worktree_volume`, `worktree_id` |
 | `validate` | `findings` |
 | `version` | `version`, `latest`, `update_available` |
 
@@ -288,7 +300,7 @@ them again:
 - `.env` (host state: do not read it, edit it, or commit it)
 - `README.md`
 - in build mode only: `Dockerfile`, `post-create.py`, `post_create_*.py`,
-  `hooks/`, `aic-firewall`, `aic-chown-volumes`, `aic-lock-user-config`, and
+  `hooks/`, `aic-firewall`, `aic-chown-volumes`, `aic-lock-user-config`, `aic-worktree`, and
   `.zshrc`
 
 The content of the managed files is not stable. To read the tools, the shell,
@@ -299,6 +311,8 @@ the mode, or the image pin of a project, use `aic status --json`.
 | Path | What you can rely on |
 |---|---|
 | `/etc/aic/` | A root-owned directory in every aicontainer image. Use it to find out that a process runs in the sandbox. The files in it are internal. |
+| `/worktrees` | Project storage for private tasks. |
+| `/usr/local/bin/aic-worktree` | Run `add`, `resume`, `list`, `fetch`, `remove` or `drop` as the development user. On success, `add` and `resume` print only the absolute task path. |
 | `/workspace` | The project checkout. |
 | `/workspace/.devcontainer/` | The `.devcontainer/` of the project, mounted read-only. |
 

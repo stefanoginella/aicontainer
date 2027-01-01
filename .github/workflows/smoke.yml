@@ -1272,10 +1272,11 @@ jobs:
           set -euo pipefail
           [ "$(cat .git/commondir)" = "." ] || { echo "FAIL: aic did not create .git/commondir"; exit 1; }
           [ -f .git/config.worktree ] || { echo "FAIL: aic did not create .git/config.worktree"; exit 1; }
+          test -s .git/hooks/.aic-checkout
           devcontainer exec --workspace-folder . bash -c '
             set -uo pipefail
             cd /workspace
-            for f in .git/config .git/config.worktree .git/commondir; do
+            for f in .git/config .git/config.worktree .git/commondir .git/hooks/.aic-checkout; do
               if printf x >> "$f" 2>/dev/null; then echo "FAIL: vscode can write $f"; exit 1; fi
               if mv "$f" "$f.moved" 2>/dev/null; then echo "FAIL: vscode can move $f"; exit 1; fi
             done
@@ -1863,6 +1864,12 @@ jobs:
             echo "OK: sandbox signing key wired; managed gitconfig still root-locked; commit signed"
           '
 
+      - name: Smoke test - private tasks and managed worktree hooks
+        working-directory: /tmp/proj
+        run: |
+          devcontainer exec --workspace-folder . /usr/bin/python3 -I - \
+            < "$GITHUB_WORKSPACE/tests/fixtures/worktree-routing.py"
+
       - name: Smoke test - managed gitconfig wires only the gh credential helper for GitHub
         working-directory: /tmp/proj
         run: |
@@ -2017,6 +2024,61 @@ jobs:
           AIC_HOME="$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/aic" destroy --yes >/dev/null
           AIC_HOME="$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/aic" destroy --yes >/dev/null
           echo "OK: a project Dockerfile build starts through Dev Containers; aic builds the image, the CLI does not"
+
+      - name: Smoke test - review private source and preserve it on destroy
+        working-directory: /tmp/proj
+        run: |
+          set -euo pipefail
+          export AIC_HOME="$GITHUB_WORKSPACE"
+          aic="$GITHUB_WORKSPACE/aic"
+          base=$(git rev-parse HEAD)
+          before=$(git worktree list --porcelain)
+          devcontainer exec --workspace-folder . bash -ec '
+            test "$(stat -c "%u" /worktrees)" = "$(id -u)"
+            aic-worktree add check --detach >/tmp/check-path &
+            check_pid=$!
+            aic-worktree add save >/tmp/save-path &
+            save_pid=$!
+            wait "$check_pid"
+            wait "$save_pid"
+            test "$(cat /tmp/check-path)" = /worktrees/tasks/check
+            rm /worktrees/repo.git/worktrees/check/aic-base
+            listing=$(aic-worktree list)
+            grep -Fq "/worktrees/tasks/check incomplete" <<<"$listing"
+            test "$(aic-worktree resume check)" = /worktrees/tasks/check
+            cd "$(cat /tmp/save-path)"
+            echo "*.ignored" > .gitignore
+            if aic-worktree remove save; then exit 1; fi
+            git add .gitignore
+            git commit -qm saved
+            touch local.ignored
+            cd /workspace
+            if aic-worktree remove save; then exit 1; fi
+            aic-worktree remove save --discard-ignored
+            aic-worktree remove check
+          '
+          test "$before" = "$(git worktree list --porcelain)"
+          "$aic" worktree review save --base "$base" > /tmp/review
+          tip=$(awk '/^Tip / {print $2}' /tmp/review)
+          grep -Fq "End of review $tip" /tmp/review
+          if "$aic" worktree import "$tip" review/save; then exit 1; fi
+          rc=0
+          "$aic" destroy --yes || rc=$?
+          test "$rc" = 1
+          devcontainer exec --workspace-folder . aic-worktree resume save
+          "$aic" down
+          original=$(git symbolic-ref HEAD)
+          git symbolic-ref refs/heads/current-alias refs/heads/review/save
+          git symbolic-ref HEAD refs/heads/current-alias
+          if "$aic" worktree import "$tip" review/save; then exit 1; fi
+          if git rev-parse --verify --quiet HEAD; then exit 1; fi
+          git symbolic-ref HEAD "$original"
+          git symbolic-ref --delete refs/heads/current-alias
+          "$aic" worktree import "$tip" review/save
+          test "$(git rev-parse review/save)" = "$tip"
+          test "$before" = "$(git worktree list --porcelain)"
+          if "$aic" worktree import "$tip" review/duplicate; then exit 1; fi
+          "$aic" destroy --yes --discard-worktrees
 
       - name: CLI test - aic sync warns on / bumps a stale Dockerfile.project base
         run: |

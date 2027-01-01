@@ -102,6 +102,12 @@ build_devcontainer_image () {
   fi
 }
 
+reserve_startup () {
+  aic_start_project="$(expected_project_name)"
+  aic_helper worktrees reserve "$aic_start_project" "$$" cli || die "cannot reserve startup"
+  trap 'aic_helper worktrees release "$aic_start_project" "$$" "" || err "startup reservation cleanup deferred"' EXIT
+}
+
 cmd_up () {
   local allow_unsafe=0 configured_bind_mounts=""
   local -a passthrough=()
@@ -117,6 +123,7 @@ cmd_up () {
   scan_project_overrides warn
   validate_project_security gate "$allow_unsafe" report-mounts
   require_docker_volume_subpath
+  reserve_startup
   migrate_legacy_session_volume strict
   stop_owned_legacy_stack
   local devcontainer; devcontainer="$(resolve_devcontainer)"
@@ -212,6 +219,7 @@ cmd_initialize () {
   # one-run hash).
   validate_project_security gate 0 </dev/null
   require_docker_volume_subpath
+  aic_helper worktrees reserve "$(expected_project_name)" "$PPID" editor || die "cannot reserve editor startup"
   prepare_host_seed_paths
   migrate_legacy_session_volume strict
   stop_owned_legacy_stack
@@ -238,6 +246,7 @@ cmd_rebuild () {
   scan_project_overrides warn
   validate_project_security gate "$allow_unsafe"
   require_docker_volume_subpath
+  reserve_startup
   migrate_legacy_session_volume strict
   stop_owned_legacy_stack
   # Warn *before* the pull below: `aic rebuild` re-pulls the *currently pinned*
@@ -368,11 +377,12 @@ cmd_down () {
 }
 
 cmd_destroy () {
-  local project template assume_yes=0
+  local project template assume_yes=0 discard=0
   # Parse first: a bad call exits 2 before aic reads or changes anything.
   while [ $# -gt 0 ]; do
     case "$1" in
       -y|--yes) assume_yes=1 ;;
+      --discard-worktrees) discard=1 ;;
       *) usage_die "unknown destroy flag: $1 (try --yes)" ;;
     esac
     shift
@@ -392,6 +402,10 @@ cmd_destroy () {
     echo "       $vol  (Claude/Codex/OpenCode session transcripts)"
   fi
   echo "       $seed_vol  (sanitized host configuration seed)"
+  echo "       ${project}_aic-worktrees  (private Git tasks)"
+  if [ "$discard" = 1 ]; then
+    echo "aic: --discard-worktrees deletes all private source and reviews."
+  fi
   echo "aic: global volumes aic-auth-global and aic-shell-history are PRESERVED."
   echo "aic: this is irreversible. To stop the container but KEEP history, use 'aic down' instead."
 
@@ -411,6 +425,11 @@ cmd_destroy () {
     esac
   fi
 
+  aic_helper worktrees begin "$project" "$discard" "$$" \
+    || die "cannot verify private storage or discard permission. Nothing was removed"
+  # Capture the project now. Function locals are gone when the shell exits.
+  aic_destroy_project="$project"
+  trap 'aic_helper worktrees abort "$aic_destroy_project" "$$" "" || err "check the worktree lock"' EXIT
   stop_owned_legacy_stack
   trusted_template_compose -p "$project" -f "$template" down --volumes --remove-orphans \
     || die "docker compose down failed (exit $?)"
@@ -431,6 +450,8 @@ cmd_destroy () {
     esac
   done <<< "$listed"
   [ "$retained" -eq 0 ] || die "project volume cleanup is incomplete; resolve the volume problem and retry 'aic destroy'"
+  aic_helper worktrees finish "$project" "$$" "" || die "worktree cleanup is incomplete"
+  trap - EXIT
   echo "aic: destroyed '$project' (container + per-project volumes removed)."
 }
 

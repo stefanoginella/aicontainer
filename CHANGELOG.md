@@ -13,15 +13,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Run Git tasks in a private project volume.** Use `aic-worktree`
+  inside the container. Run `aic sync` and `aic rebuild` to upgrade.
+- **Review and import a task on the host.** Use `aic worktree review`
+  and `aic worktree import` to create a new branch.
+
 ### Changed
 
+- **Breaking: `aic destroy --yes` preserves nonempty task storage.**
+  Add `--discard-worktrees` only to scripts that must delete private
+  source and reviews.
+- **Breaking: Claude Code uses managed hooks only.** Move required custom
+  hook steps to explicit commands. Worktree requests use private storage.
 - **The image includes fzf 0.77.0.**
 - **The image includes uv 0.13.17.**
 - **Zsh highlights reserved words correctly after variable assignments.**
 - **The image includes git-delta 0.26.3.**
 
+### Fixed
+
+- **Worktree review completion accepts a commit after `--base`.**
+- **Checkout names can end in `_aic-worktrees`.**
+- **Private tasks stay available after a filesystem remount.**
+- **A reused process ID no longer blocks worktree commands.**
+- **Worktree commands recover abandoned locks.**
+- **You can list and resume tasks during a rebase.**
+- **`aic-worktree resume` can finish interrupted task creation.**
+
 ### Security
 
+- **Import refuses indirect references to the current branch.**
+- **Worktree import checks the saved files and Git objects again.**
+- **Validation reports other host access when a private mount conflicts.**
 - **The image build uses the updated Node.js release keys.** It accepts
   Marco Ippolito’s new key and no longer accepts his retired key.
 

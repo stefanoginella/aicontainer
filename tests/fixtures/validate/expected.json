@@ -184,7 +184,7 @@
       "command": [
         "/bin/sh",
         "-c",
-        "if [ -e /workspace/.devcontainer/firewall-enable ] || [ -L /workspace/.devcontainer/firewall-enable ]; then\n  /usr/bin/sudo -n /usr/local/bin/aic-firewall auto || {\n    echo \"aic: .devcontainer/firewall-enable is set, but the firewall could not be enabled. The container stops.\" >&2\n    exit 1\n  }\nelse\n  /usr/bin/sudo -n /usr/local/bin/aic-firewall block-metadata || echo \"aic: warning: could not install the metadata block\" >&2\nfi\nexec sleep infinity\n"
+        "if [ -e /workspace/.devcontainer/firewall-enable ] || [ -L /workspace/.devcontainer/firewall-enable ]; then\n  /usr/bin/sudo -n /usr/local/bin/aic-firewall auto || {\n    echo \"aic: .devcontainer/firewall-enable is set, but the firewall could not be enabled. The container stops.\" >&2\n    exit 1\n  }\nelse\n  /usr/bin/sudo -n /usr/local/bin/aic-firewall block-metadata || echo \"aic: warning: could not install the metadata block\" >&2\nfi\nif [ ! -x /usr/local/bin/aic-worktree ]; then\n  echo \"aic: the image lacks aic-worktree. Update the base image and rebuild.\" >&2\n  exit 1\nfi\nexec sleep infinity\n"
       ],
       "depends_on": {
         "aic-auth-sync": {
@@ -219,6 +219,14 @@
           "source": "@AIC_HOME@",
           "target": "/workspace",
           "bind": {}
+        },
+        {
+          "type": "volume",
+          "source": "aic-worktrees",
+          "target": "/worktrees",
+          "volume": {
+            "nocopy": true
+          }
         },
         {
           "type": "bind",
@@ -382,6 +390,10 @@
     },
     "aic-shell-history": {
       "name": "aic-shell-history",
+      "external": true
+    },
+    "aic-worktrees": {
+      "name": "aic-fixture-0123456789ab_aic-worktrees",
       "external": true
     }
   },

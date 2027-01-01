@@ -190,7 +190,7 @@ validate_managed_build_files () {
     fi
   done
   [ -f .devcontainer/Dockerfile ] || return 0
-  for name in Dockerfile post-create.py $AIC_POST_CREATE_MODULES aic-firewall aic-chown-volumes aic-lock-user-config .zshrc; do
+  for name in Dockerfile post-create.py $AIC_POST_CREATE_MODULES aic-firewall aic-chown-volumes aic-lock-user-config aic-worktree .zshrc; do
     if [ ! -f "$TEMPLATE_DIR/$name" ] || ! cmp -s "$TEMPLATE_DIR/$name" ".devcontainer/$name"; then
       printf 'MANAGED\t.devcontainer/%s differs from the managed build template; run aic sync\n' "$name" >> "$out"
     fi
@@ -373,6 +373,15 @@ validate_project_security () {
   rm -f "$base_json" "$expected_json" "$final_json" "$noenv_json" \
     "$raw_base_json" "$raw_final_json"
 
+  # A blocked mount can also expose privileged services. Report both.
+  if [ -n "$unsafe" ] || [ -n "$volatile" ]; then
+    printf 'aic: resolved project configuration requests extra host access or runs project code:\n' >&2
+    printf '%s\n%s\n' "$unsafe" "$volatile" | sed -e '/^$/d' -e 's/^UNSAFE[[:space:]]*/  ! /' \
+      -e 's/^DOCKER[[:space:]]*/  ! /' -e 's/^VOLATILE[[:space:]]*/  ! /' >&2
+    json_findings warn "$unsafe"
+    json_findings warn "$volatile"
+  fi
+
   if [ -n "$managed" ] || [ -n "$compose_problem" ]; then
     printf 'aic: managed devcontainer validation failed:\n' >&2
     printf '%s\n%s\n' "$compose_problem" "$managed" | sed -e '/^$/d' \
@@ -393,11 +402,6 @@ validate_project_security () {
     return 0
   fi
 
-  printf 'aic: resolved project configuration requests extra host access or runs project code:\n' >&2
-  printf '%s\n%s\n' "$unsafe" "$volatile" | sed -e '/^$/d' -e 's/^UNSAFE[[:space:]]*/  ! /' \
-    -e 's/^DOCKER[[:space:]]*/  ! /' -e 's/^VOLATILE[[:space:]]*/  ! /' >&2
-  json_findings warn "$unsafe"
-  json_findings warn "$volatile"
   rm -f "$findings"
 
   if [ "$mode" = "warn" ]; then

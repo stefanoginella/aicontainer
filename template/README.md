@@ -39,6 +39,7 @@ per-project customization belongs.
 | `post-create.py` *(build mode only)* | Container-creation setup: the entry point. |
 | `post_create_*.py` *(build mode only)* | The container-creation code that `post-create.py` runs. |
 | `hooks/` *(build mode only)* | Shared guardrail hooks plus the opt-in Claude/Codex lifecycle status relay. |
+| `aic-worktree` *(build mode only)* | Private Git tasks. Runs as the development user. |
 | `aic-firewall`, `aic-chown-volumes`, `aic-lock-user-config` *(build mode only)* | Privileged helper scripts. |
 | `.zshrc` *(build mode only)* | Baked login-shell rc. |
 

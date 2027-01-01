@@ -2406,6 +2406,7 @@ if [ "$tool" = docker ]; then
       fi
       exit 0
       ;;
+    "info --format") echo test-daemon; exit 0 ;;
     "info ") exit 0 ;;
     "inspect --format")
       last=${!#}
@@ -2442,6 +2443,12 @@ if [ "$tool" = docker ]; then
     "volume inspect")
       log_call "$@"
       last=${!#}
+      case "$last" in
+        *_aic-worktrees)
+          cat "$(dirname "$0")/$last"
+          exit 0
+          ;;
+      esac
       if [ -n "${AIC_FAKE_VOLUME_STATE:-}" ] \
           && ! grep -Fqx "$last" "$AIC_FAKE_VOLUME_STATE" 2>/dev/null; then
         exit 1
@@ -2456,6 +2463,14 @@ if [ "$tool" = docker ]; then
     "volume create")
       log_call "$@"
       last=${!#}
+      case "$last" in
+        *_aic-worktrees)
+          printf '{"Name":"%s","Driver":"local","Options":null,"Labels":{"io.aicontainer.project":"%s","io.aicontainer.worktrees":"%s"}}\n' \
+            "$last" "${6#*=}" "${8#*=}" > "$(dirname "$0")/$last"
+          echo "$last"
+          exit 0
+          ;;
+      esac
       if [ -n "${AIC_FAKE_VOLUME_STATE:-}" ] \
           && ! grep -Fqx "$last" "$AIC_FAKE_VOLUME_STATE" 2>/dev/null; then
         printf '%s\n' "$last" >> "$AIC_FAKE_VOLUME_STATE"
@@ -2469,6 +2484,11 @@ if [ "$tool" = docker ]; then
       ;;
     "volume ls")
       log_call "$@"
+      case "${4:-}" in
+        name=*_aic-worktrees)
+          if [ -f "$(dirname "$0")/${4#name=}" ]; then printf '%s\n' "${4#name=}"; fi
+          ;;
+      esac
       printf '%s\n' "${AIC_FAKE_LISTED_VOLUMES:-}"
       exit "${AIC_FAKE_LIST_EXIT:-0}"
       ;;

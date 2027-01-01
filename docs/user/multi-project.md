@@ -36,6 +36,7 @@ preferences into the container without your raw host config.
 | OpenCode config, instructions, session database, storage, and snapshots | **Per-project** | The database stays in the project's sessions volume. The credential bridge shares supported provider logins. |
 | `gh` config (`config.yml`: aliases, pager, editor, …) and npm settings (`npmrc`: registry, `script-shell`, …) | **Per-project** | Same sessions volume; only the login entries are synchronized globally |
 | Sanitized host preferences | **Per-project, regenerated** | `<path-unique-project>_aic-sanitized-seed`, read-only to the agent |
+| [Private Git tasks](worktrees.md) | **Per-project** | External volume `<path-unique-project>_aic-worktrees` at `/worktrees`. It stays separate from session migration. |
 | Project source | Host bind | The current canonical project root at `/workspace` |
 
 ## Tool homes

@@ -102,6 +102,12 @@ Usage:
                        read (mounts), what's blocked (.env/secrets), where
                        sessions persist, and whether outbound network is open
                        or firewalled. Read-only; also shown after 'aic up'.
+  aic worktree ACTION  Review or import private commits.
+                         review NAME --base BASE_ID   Show and save the review.
+                         import COMMIT_ID BRANCH      Create a new branch after down.
+                         list                        List storage IDs.
+                         recover ID                  Open a read-only shell.
+                         reset ID                    Forget lost storage.
   aic signing [ACTION] Set up commit signing inside the sandbox. The host's
                        signing key is never forwarded, so a host that signs
                        commits can't sign here without this. ACTION is one of:
@@ -124,7 +130,9 @@ Usage:
                        Recreate the container from a fresh image. OPTIONS
                        are the same as for 'aic up'.
   aic down             Stop the container (volumes preserved)
-  aic destroy [--yes]  Stop + remove container + per-project volumes
+  aic destroy [--yes] [--discard-worktrees]
+                       Add --discard-worktrees to delete private source and reviews.
+                       Stop + remove container + per-project volumes
                        (global auth + shell history are preserved). Shows the
                        session-transcript volume size and confirms first (the
                        removal is irreversible); --yes / -y skips the prompt.

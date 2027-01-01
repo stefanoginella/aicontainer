@@ -79,7 +79,8 @@ for all three tools:
 Root-managed policy enforces these settings. They are not in user config that
 the agent can write.
 
-- Claude: `permissions.defaultMode=bypassPermissions` and the hook.
+- Claude Code uses `permissions.defaultMode=bypassPermissions` and
+  managed hooks only. Its worktree hooks use [private Git tasks](worktrees.md).
 - Codex: `approval_policy=never`, `sandbox_mode=danger-full-access`, and the
   managed hook.
 - OpenCode 2 uses an `allow` rule for all actions and the managed guardrail plugin.

@@ -137,6 +137,11 @@ is deleted silently or `aic sync` breaks.
    `aic down` removes the orphans (it uses `--remove-orphans`). Old named
    volumes can hold real data. Tell the user about them and let them decide.
    Never delete a volume that the user did not tell you to delete.
+   Keep the external `aic-worktrees` volume and `/worktrees` free of
+   overrides. Keep the checkout ID in `.git/hooks/.aic-checkout` after
+   the first start. Run setup in the main checkout. If private storage blocks
+   startup or deletion, stop and show the user the
+   [recovery steps](worktrees.md#recovery-and-deletion).
 
 ## Update mode — audit an existing setup
 

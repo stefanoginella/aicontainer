@@ -206,6 +206,23 @@ The host CLI treats `.devcontainer/` as a control boundary:
 - `project_name()` never evaluates untrusted Compose. `down`/`destroy` parse an installed trusted template with the exact `-p` name and `--remove-orphans`. Thus providers and includes in a repository override cannot run during cleanup.
 - A non-interactive `destroy` requires `--yes`.
 
+## Private task storage
+
+`initialize_managed_volumes` creates the external task volume after
+validation. Check the daemon ID, canonical path, Git directory identity,
+project label and random volume ID before use. Never migrate task source
+with sessions. The host record precedes volume creation. A missing volume
+needs an explicit reset. See [Private tasks](../user/worktrees.md).
+
+Use a random ID in the read-only `.git/hooks` mount, the Git directory
+inode and its creation time. A device number can change on remount.
+
+The host lock spans review, import or destruction. Startup records the
+launcher process before Compose can start. Check the process ID, start
+time and boot ID together. Do not expire reservations on
+a timer. Before import, check for live launchers and conflicting mounts.
+Recheck Git storage and use a clean Git directory for every host write.
+
 ## Git control paths
 
 The Git control paths of the checkout are a control boundary too. Host Git runs code that these paths name:

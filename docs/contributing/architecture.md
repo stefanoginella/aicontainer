@@ -112,6 +112,9 @@ modules use only `node:` built-ins and have no dependencies.
     settings. See [Project-owned overrides](project-overrides.md).
 - `tests/test-aic-host-helpers.mjs` unit-tests the helper modules and
   `cli.mjs` without Docker.
+- `worktrees.mjs` manages host records, startup reservations, recovery and
+  deletion. `worktree-review.mjs` sends `worktree-transfer.py` to isolated
+  reader and verifier containers. Keep their image pinned by digest.
 - `signing-key.py` updates the sandbox signing key. The CLI sends its code
   to the system Python inside the running devcontainer. The host needs no
   Python installation for this command.
@@ -148,6 +151,8 @@ project. It is the source of truth for what lands in user repositories.
 - `post-create.py` and the `post_create_*.py` modules hold the container
   setup, the seed sanitizer, and the credential bridge. See
   [The post-create package](#the-post-create-package).
+- `aic-worktree` manages private tasks as the development user. It also
+  handles the two Claude Code worktree events.
 - `hooks/` holds four files. The image copies all four root-owned to
   `/etc/aic/hooks/`:
   - `pre-tool-use.sh`, the shared guardrail.
