@@ -228,6 +228,7 @@ RUN echo 'vscode ALL=(ALL) NOPASSWD: /usr/local/bin/aic-chown-volumes, /usr/loca
 # Privileged helper scripts. All root-owned and only callable via the scoped
 # sudoers entry above. aic-firewall is enable-only; aic-chown-volumes and
 # aic-lock-user-config operate on hardcoded paths.
+COPY --chown=root:root --chmod=0555 aic-worktree /usr/local/bin/aic-worktree
 COPY aic-firewall aic-chown-volumes aic-lock-user-config /usr/local/bin/
 RUN chmod 0755 /usr/local/bin/aic-firewall \
                 /usr/local/bin/aic-chown-volumes \
